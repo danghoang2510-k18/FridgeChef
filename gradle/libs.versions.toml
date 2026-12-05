@@ -48,6 +48,7 @@ fragmentKtx = "1.8.6"
 activityKtx = "1.10.1"
 lifecycleViewmodelKtx = "2.8.7"
 coil = "2.7.0"
+litert = "1.4.2"
 
 
 [libraries]
@@ -111,6 +112,7 @@ firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
 androidx-credentials = { group = "androidx.credentials", name = "credentials", version.ref = "credentials" }
 androidx-credentials-play-services = { group = "androidx.credentials", name = "credentials-play-services-auth", version.ref = "credentials" }
 googleid = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version.ref = "googleid" }
+litert = { group = "com.google.ai.edge.litert", name = "litert", version.ref = "litert" }
 
 
 [plugins]

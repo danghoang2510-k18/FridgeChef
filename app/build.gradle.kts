@@ -63,6 +63,9 @@ android {
     viewBinding = true
     buildConfig = true
   }
+  androidResources {
+    noCompress += "tflite"
+  }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   dependenciesInfo {
     includeInApk = false
@@ -105,6 +108,7 @@ dependencies {
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.kotlinx.coroutines.play.services)
+  implementation(libs.litert)
   // Unused template dependencies commented out for faster builds and smaller APK size:
   // implementation(platform(libs.androidx.compose.bom))
   // implementation(libs.accompanist.permissions)

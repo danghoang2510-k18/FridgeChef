@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.ai.BepAiRepository
+import com.example.data.ai.YoloVn24Detector
 import com.example.data.model.AiDishSuggestion
 import com.example.data.model.AppNotification
 import com.example.data.model.ChefChatMessage
@@ -23,7 +24,9 @@ import com.example.data.repository.BepRepository
 import com.example.data.repository.CatalogData
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +52,7 @@ class BepViewModel(
 
     private val repository = BepRepository(application)
     private val aiRepository = BepAiRepository()
+    private val yoloDetector = YoloVn24Detector(application)
 
     private val _toastEvent = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val toastEvent: SharedFlow<String> = _toastEvent.asSharedFlow()
@@ -170,7 +174,22 @@ class BepViewModel(
         _scannedBitmap.value = bitmap
         viewModelScope.launch {
             _aiScanState.value = UiState.Loading
-            val result = aiRepository.analyzeIngredientsFromImage(bitmap)
+            val localDrafts = if (yoloDetector.isReady) {
+                withContext(Dispatchers.Default) {
+                    yoloDetector.detectIngredients(bitmap)
+                }.onFailure { err ->
+                    Log.w(TAG, "On-device YOLO VN-24 failed, falling back to Gemini: ${err.message}")
+                }.getOrNull().orEmpty()
+            } else {
+                emptyList()
+            }
+
+            val result = if (localDrafts.isNotEmpty()) {
+                Result.success(localDrafts)
+            } else {
+                aiRepository.analyzeIngredientsFromImage(bitmap)
+            }
+
             result.onSuccess { drafts ->
                 _aiScanState.value = UiState.Success(drafts)
                 val entities = drafts.map { d ->
@@ -445,6 +464,11 @@ class BepViewModel(
             repository.markAllNotificationsRead(unreadIds)
                 .onSuccess { _toastEvent.tryEmit("Đã đánh dấu tất cả là đã đọc") }
         }
+    }
+
+    override fun onCleared() {
+        yoloDetector.close()
+        super.onCleared()
     }
 
     private fun <T> Flow<T>.asUiState(defaultErrorMsg: String): StateFlow<UiState<T>> {
