@@ -1,0 +1,541 @@
+{
+  "ontology_classes": 24,
+  "sources": {
+    "recipe_ingredients_2": {
+      "total_pairs_scanned": 15662,
+      "kept_images": 4361,
+      "mapped_source_classes": 19
+    },
+    "food_ingredient_recognition_ml": {
+      "total_pairs_scanned": 10145,
+      "kept_images": 3495,
+      "mapped_source_classes": 21
+    },
+    "ingredients_109": {
+      "total_pairs_scanned": 41363,
+      "kept_images": 2354,
+      "mapped_source_classes": 9
+    },
+    "yummi_vn": {
+      "total_pairs_scanned": 254,
+      "kept_images": 246,
+      "mapped_source_classes": 16
+    },
+    "chai_shuen_ingredients": {
+      "total_pairs_scanned": 5600,
+      "kept_images": 759,
+      "mapped_source_classes": 7
+    },
+    "recipe_ingredients_cn": {
+      "total_pairs_scanned": 17757,
+      "kept_images": 653,
+      "mapped_source_classes": 8
+    },
+    "squid_koreanfish": {
+      "total_pairs_scanned": 1884,
+      "kept_images": 550,
+      "mapped_source_classes": 1
+    },
+    "water_spinach_ingredent": {
+      "total_pairs_scanned": 971,
+      "kept_images": 251,
+      "mapped_source_classes": 1
+    },
+    "spicebot_lemongrass": {
+      "total_pairs_scanned": 2254,
+      "kept_images": 0,
+      "mapped_source_classes": 0
+    }
+  },
+  "duplicates_removed": {
+    "sha256": 264,
+    "dhash": 2684,
+    "rf_augmented_copy": 52502
+  },
+  "skipped_no_valid_boxes": 25490,
+  "skipped_cap": 2281,
+  "unmapped_source_classes": {
+    "recipe_ingredients_2": [
+      "bay_leaf",
+      "broccoli",
+      "cauliflower",
+      "chickpeas",
+      "eggplant",
+      "kumquat",
+      "long_pepper",
+      "mutton",
+      "okra",
+      "pumpkin",
+      "radish",
+      "salt",
+      "turmeric"
+    ],
+    "food_ingredient_recognition_ml": [
+      "Asparagus",
+      "Avocado",
+      "Beetroot",
+      "Bok Choy",
+      "Butter Lettuce",
+      "Cauliflower",
+      "Celery",
+      "Chard",
+      "Chinese Cabbage",
+      "Eggplant",
+      "Endive Lettuce",
+      "Green Leaf Lettuce",
+      "Jicama",
+      "Kale",
+      "Kohlrabi",
+      "Leeks",
+      "Okra",
+      "Parsnip",
+      "Persimmon",
+      "Poblano Chili",
+      "Red Leaf Lettuce",
+      "Red Radish",
+      "Romaine Lettuce",
+      "Zucchini"
+    ],
+    "ingredients_109": [
+      "almond",
+      "apple",
+      "apricot",
+      "artichoke",
+      "asparagus",
+      "atsuete",
+      "avocado",
+      "baking_powder",
+      "banana",
+      "banana_heart",
+      "beans",
+      "beet",
+      "bell_pepper",
+      "bitter_melon",
+      "blackberry",
+      "blueberry",
+      "bok_choy",
+      "bread_crumbs",
+      "broccoli",
+      "brussels_sprout",
+      "butter",
+      "cabbage",
+      "calamansi",
+      "carrot",
+      "cauliflower",
+      "celery",
+      "chayote",
+      "cherry",
+      "chicharon",
+      "chicken",
+      "chilli_green",
+      "clementine",
+      "cooking_oil",
+      "corn",
+      "cornstarch",
+      "cucumber",
+      "eggplant",
+      "fasol",
+      "fish_sauce",
+      "flour",
+      "garlic",
+      "garlic_powder",
+      "ginger",
+      "glutinous_rice",
+      "gourd",
+      "grape",
+      "green_bean",
+      "green_peas",
+      "kiwi",
+      "ladys_finger",
+      "lemon",
+      "lettuce",
+      "lime",
+      "mango",
+      "melon",
+      "mung_bean_sprout",
+      "napa_cabbage",
+      "olive_oil",
+      "onion",
+      "orange",
+      "oyster_sauce",
+      "papaya",
+      "peach",
+      "pear",
+      "peas",
+      "pepper",
+      "persimmon",
+      "pickle",
+      "pineapple",
+      "pork_blood",
+      "potato",
+      "prune",
+      "pumpkin",
+      "quail_egg",
+      "radish",
+      "raspberry",
+      "rediska",
+      "rice",
+      "salad",
+      "salt",
+      "salted_egg",
+      "sardines",
+      "small_shrimp",
+      "soy_sauce",
+      "squash",
+      "star_anise",
+      "strawberry",
+      "string_bean",
+      "sugar",
+      "sweet_potato",
+      "sweet_potato_leaf",
+      "taro",
+      "tomato",
+      "turnip",
+      "vegetable_marrow",
+      "vinegar",
+      "watermelon",
+      "zucchini"
+    ],
+    "yummi_vn": [
+      "broccoli",
+      "fish_sauce",
+      "noodle_dry",
+      "noodle_fresh",
+      "rice",
+      "soy_sauce"
+    ],
+    "chai_shuen_ingredients": [
+      "Apple",
+      "Banana",
+      "Beef",
+      "Bell Pepper",
+      "Bok Choy",
+      "Bread",
+      "Broccoli",
+      "Butter",
+      "Cabbage",
+      "Carrot",
+      "Cauliflower",
+      "Chicken",
+      "Chinese Cabbage",
+      "Corn",
+      "Cucumber",
+      "Eggplant",
+      "Garlic",
+      "Ginger",
+      "Green Bean",
+      "Lady Finger",
+      "Lemon",
+      "Lettuce",
+      "Noodles",
+      "Onion",
+      "Pasta",
+      "Peanuts",
+      "Pork",
+      "Potato",
+      "Pumpkin",
+      "Rice",
+      "Sausage",
+      "Slice Cheese",
+      "Tomato"
+    ],
+    "recipe_ingredients_cn": [
+      "Mustard greens",
+      "bay_leaves",
+      "bean sprout",
+      "beef",
+      "bell_pepper",
+      "cabbage",
+      "carrot",
+      "cauliflower",
+      "chicken",
+      "chickpeas",
+      "corn",
+      "cucumber",
+      "eggplant",
+      "garlic",
+      "ginger",
+      "green_onion",
+      "indomie",
+      "kumquat",
+      "lemon",
+      "lime",
+      "meat",
+      "mutton",
+      "noodle",
+      "oil",
+      "okra",
+      "onion",
+      "pork",
+      "potato",
+      "pumpkin",
+      "radish",
+      "rice",
+      "salt",
+      "sausage",
+      "tempe",
+      "tomato",
+      "turmeric"
+    ],
+    "squid_koreanfish": [],
+    "water_spinach_ingredent": [],
+    "spicebot_lemongrass": [
+      "bellpepper",
+      "pepper"
+    ]
+  },
+  "splits": {
+    "train": 10137,
+    "val": 1266,
+    "test": 1266
+  },
+  "total_images": 12669,
+  "per_class_boxes": {
+    "egg": {
+      "train": 2219,
+      "val": 229,
+      "test": 272
+    },
+    "tomato": {
+      "train": 2355,
+      "val": 319,
+      "test": 333
+    },
+    "carrot": {
+      "train": 837,
+      "val": 121,
+      "test": 123
+    },
+    "potato": {
+      "train": 3989,
+      "val": 518,
+      "test": 472
+    },
+    "onion": {
+      "train": 3214,
+      "val": 386,
+      "test": 411
+    },
+    "garlic": {
+      "train": 2545,
+      "val": 323,
+      "test": 328
+    },
+    "ginger": {
+      "train": 878,
+      "val": 122,
+      "test": 108
+    },
+    "spring_onion": {
+      "train": 562,
+      "val": 44,
+      "test": 79
+    },
+    "chicken": {
+      "train": 2409,
+      "val": 278,
+      "test": 309
+    },
+    "fish": {
+      "train": 781,
+      "val": 55,
+      "test": 94
+    },
+    "shrimp": {
+      "train": 199,
+      "val": 31,
+      "test": 47
+    },
+    "pork": {
+      "train": 4060,
+      "val": 561,
+      "test": 538
+    },
+    "beef": {
+      "train": 1176,
+      "val": 143,
+      "test": 174
+    },
+    "fresh_chili": {
+      "train": 798,
+      "val": 107,
+      "test": 94
+    },
+    "lemongrass": {
+      "train": 0,
+      "val": 0,
+      "test": 0
+    },
+    "mushroom": {
+      "train": 4776,
+      "val": 629,
+      "test": 508
+    },
+    "lemon": {
+      "train": 1197,
+      "val": 167,
+      "test": 157
+    },
+    "tofu": {
+      "train": 600,
+      "val": 101,
+      "test": 80
+    },
+    "cucumber": {
+      "train": 613,
+      "val": 58,
+      "test": 95
+    },
+    "cabbage": {
+      "train": 344,
+      "val": 45,
+      "test": 36
+    },
+    "bell_pepper": {
+      "train": 1672,
+      "val": 217,
+      "test": 210
+    },
+    "coriander": {
+      "train": 146,
+      "val": 18,
+      "test": 18
+    },
+    "squid": {
+      "train": 916,
+      "val": 114,
+      "test": 169
+    },
+    "water_spinach": {
+      "train": 326,
+      "val": 40,
+      "test": 38
+    }
+  },
+  "per_class_images": {
+    "egg": {
+      "train": 568,
+      "val": 70,
+      "test": 71
+    },
+    "tomato": {
+      "train": 1082,
+      "val": 139,
+      "test": 148
+    },
+    "carrot": {
+      "train": 495,
+      "val": 63,
+      "test": 63
+    },
+    "potato": {
+      "train": 1725,
+      "val": 207,
+      "test": 227
+    },
+    "onion": {
+      "train": 2129,
+      "val": 270,
+      "test": 254
+    },
+    "garlic": {
+      "train": 1866,
+      "val": 237,
+      "test": 242
+    },
+    "ginger": {
+      "train": 718,
+      "val": 99,
+      "test": 91
+    },
+    "spring_onion": {
+      "train": 321,
+      "val": 40,
+      "test": 39
+    },
+    "chicken": {
+      "train": 896,
+      "val": 108,
+      "test": 111
+    },
+    "fish": {
+      "train": 269,
+      "val": 33,
+      "test": 36
+    },
+    "shrimp": {
+      "train": 117,
+      "val": 14,
+      "test": 14
+    },
+    "pork": {
+      "train": 1533,
+      "val": 196,
+      "test": 190
+    },
+    "beef": {
+      "train": 766,
+      "val": 96,
+      "test": 95
+    },
+    "fresh_chili": {
+      "train": 507,
+      "val": 68,
+      "test": 59
+    },
+    "lemongrass": {
+      "train": 0,
+      "val": 0,
+      "test": 0
+    },
+    "mushroom": {
+      "train": 600,
+      "val": 75,
+      "test": 74
+    },
+    "lemon": {
+      "train": 500,
+      "val": 70,
+      "test": 62
+    },
+    "tofu": {
+      "train": 242,
+      "val": 30,
+      "test": 30
+    },
+    "cucumber": {
+      "train": 332,
+      "val": 42,
+      "test": 43
+    },
+    "cabbage": {
+      "train": 212,
+      "val": 27,
+      "test": 27
+    },
+    "bell_pepper": {
+      "train": 1436,
+      "val": 183,
+      "test": 190
+    },
+    "coriander": {
+      "train": 97,
+      "val": 12,
+      "test": 12
+    },
+    "squid": {
+      "train": 440,
+      "val": 55,
+      "test": 55
+    },
+    "water_spinach": {
+      "train": 203,
+      "val": 26,
+      "test": 26
+    }
+  },
+  "underrepresented_classes_lt_100_train_imgs": [
+    "lemongrass",
+    "coriander"
+  ]
+}

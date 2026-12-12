@@ -1,0 +1,306 @@
+# Canonical VN-24 Ingredient Ontology for CookFromHome AI (Research / Thesis)
+# IDs 0..4 preserve exact compatibility with the original 5-class Android baseline.
+
+classes:
+  0:  { key: egg,           vi: "Trứng" }
+  1:  { key: tomato,        vi: "Cà chua" }
+  2:  { key: carrot,        vi: "Cà rốt" }
+  3:  { key: potato,        vi: "Khoai tây" }
+  4:  { key: onion,         vi: "Hành tây / Hành tím" }
+  5:  { key: garlic,        vi: "Tỏi" }
+  6:  { key: ginger,        vi: "Gừng" }
+  7:  { key: spring_onion,  vi: "Hành lá" }
+  8:  { key: chicken,       vi: "Thịt gà" }
+  9:  { key: fish,          vi: "Cá" }
+  10: { key: shrimp,        vi: "Tôm" }
+  11: { key: pork,          vi: "Thịt heo" }
+  12: { key: beef,          vi: "Thịt bò" }
+  13: { key: fresh_chili,   vi: "Ớt tươi" }
+  14: { key: lemongrass,    vi: "Sả" }
+  15: { key: mushroom,      vi: "Nấm" }
+  16: { key: lemon,         vi: "Chanh" }
+  17: { key: tofu,          vi: "Đậu hũ" }
+  18: { key: cucumber,      vi: "Dưa leo" }
+  19: { key: cabbage,       vi: "Bắp cải" }
+  20: { key: bell_pepper,   vi: "Ớt chuông" }
+  21: { key: coriander,     vi: "Ngò rí / Rau mùi" }
+  22: { key: squid,         vi: "Mực" }
+  23: { key: water_spinach, vi: "Rau muống" }
+
+# Source Roboflow datasets (research use; cite all sources in thesis)
+sources:
+  - name: recipe_ingredients_2
+    workspace: food-w4zm1
+    project: recipe-ingredients-2
+    version: 3
+    license: "CC BY-NC-SA 4.0"
+    priority: 1
+    max_images_per_class: 1200
+
+  - name: food_ingredient_recognition_ml
+    workspace: rawfoodingredientrecognition
+    project: food-ingredient-recognition-ml
+    version: 6
+    license: "CC BY 4.0"
+    priority: 2
+    max_images_per_class: 1200
+
+  - name: ingredients_109
+    workspace: robo1-s-workspace
+    project: ingredients-b5dkh
+    version: 1
+    license: "CC BY 4.0"
+    priority: 3
+    # Only pull underrepresented/missing classes from this large set to avoid imbalance & heavy overlap
+    only_target_keys:
+      - egg
+      - beef
+      - fresh_chili
+      - mushroom
+      - lemongrass
+      - squid
+      - water_spinach
+      - tofu
+      - pork
+      - shrimp
+      - spring_onion
+      - coriander
+      - fish
+    max_images_per_class: 800
+
+  - name: yummi_vn
+    workspace: host-pho2s
+    project: yummi-omita
+    version: 3
+    license: "CC BY 4.0"
+    priority: 4
+    max_images_per_class: 1000
+
+  # --- Supplementary datasets targeting v3 medium & weak/missing classes ---
+  - name: chai_shuen_ingredients
+    workspace: chai-shuen
+    project: ingredients-1st
+    version: 28
+    license: "CC BY 4.0"
+    priority: 5
+    only_target_keys:
+      - egg
+      - shrimp
+      - fish
+      - tofu
+      - spring_onion
+      - mushroom
+      - fresh_chili
+    max_images_per_class: 700
+
+  - name: recipe_ingredients_cn
+    workspace: groceries-od
+    project: recipe-ingredients-cn-bpkvk-es8pm-xgfdf-26wc9
+    version: 5
+    license: "CC BY-NC-SA 4.0"
+    priority: 6
+    only_target_keys:
+      - coriander
+      - fresh_chili
+      - egg
+      - tofu
+      - mushroom
+      - fish
+      - shrimp
+    max_images_per_class: 700
+
+  - name: squid_koreanfish
+    workspace: koreanfish2-lq9na
+    project: squid-70jg7
+    version: 2
+    license: "CC BY 4.0"
+    priority: 7
+    only_target_keys:
+      - squid
+    max_images_per_class: 550
+
+  - name: water_spinach_ingredent
+    workspace: ingredent
+    project: water-spinach-jqrmg
+    version: 2
+    license: "CC BY 4.0"
+    priority: 8
+    only_target_keys:
+      - water_spinach
+    max_images_per_class: 500
+
+  - name: spicebot_lemongrass
+    workspace: spicebot-r2045
+    project: tanaman-spicebot
+    version: 23
+    license: "CC BY 4.0"
+    priority: 9
+    only_target_keys:
+      - lemongrass
+      - fresh_chili
+    max_images_per_class: 600
+
+# Case-insensitive, punctuation-normalized mapping from source class names -> canonical key.
+# Normalization in script: lower(), replace('-', '_').replace(' ', '_').strip()
+aliases:
+  egg:
+    - egg
+    - eggs
+    - chicken_egg
+    - duck_egg
+    - boiled_egg
+  tomato:
+    - tomato
+    - tomatoes
+    - cherry_tomato
+    - cherry_tomatoes
+  carrot:
+    - carrot
+    - carrots
+  potato:
+    - potato
+    - potatoes
+  onion:
+    - onion
+    - onions
+    - red_onion
+    - white_onion
+    - yellow_onion
+    - shallot
+    - shallots
+    - purple_onion
+  garlic:
+    - garlic
+    - garlic_clove
+    - garlic_bulb
+  ginger:
+    - ginger
+    - ginger_root
+  spring_onion:
+    - spring_onion
+    - spring_onions
+    - scallion
+    - scallions
+    - green_onion
+    - green_onions
+    - welsh_onion
+  chicken:
+    - chicken
+    - chicken_meat
+    - chicken_breast
+    - chicken_thigh
+    - chicken_wing
+    - chicken_drumstick
+    - raw_chicken
+  fish:
+    - fish
+    - salmon
+    - tuna
+    - mackerel
+    - tilapia
+    - milkfish
+    - raw_fish
+  shrimp:
+    - shrimp
+    - shrimps
+    - prawn
+    - prawns
+  pork:
+    - pork
+    - pork_belly
+    - pork_meat
+    - pork_chop
+    - pork_rib
+    - pork_ribs
+    - pork_hock
+    - pork_shoulder
+    - ground_pork
+    - raw_pork
+  beef:
+    - beef
+    - beef_meat
+    - beef_chuck
+    - raw_beef
+    - steak
+    - ground_beef
+  fresh_chili:
+    - fresh_chili
+    - chili
+    - chilli
+    - chilies
+    - chillies
+    - chili_pepper
+    - chilli_pepper
+    - red_chili
+    - red_chilli
+    - green_chili
+    - green_chilli
+    - green_chili_pepper
+    - red_chili_pepper
+    - cayenne_chili
+    - small_pepper
+    - bird_eye_chili
+    - hot_pepper
+    - long_green_pepper
+  lemongrass:
+    - lemongrass
+    - lemon_grass
+  mushroom:
+    - mushroom
+    - mushrooms
+    - enoki
+    - enoki_mushroom
+    - oyster_mushroom
+    - shiitake
+    - shiitake_mushroom
+    - white_button_mushroom
+    - button_mushroom
+    - portobello_mushroom
+    - king_oyster_mushroom
+    - wood_ear_mushroom
+    - straw_mushroom
+  lemon:
+    - lemon
+    - lemons
+    - lime
+    - limes
+  tofu:
+    - tofu
+    - bean_curd
+  cucumber:
+    - cucumber
+    - cucumbers
+  cabbage:
+    - cabbage
+    - green_cabbage
+    - white_cabbage
+    - red_cabbage
+    - purple_cabbage
+  bell_pepper:
+    - bell_pepper
+    - bell_peppers
+    - capsicum
+    - sweet_pepper
+    - green_bell_pepper
+    - red_bell_pepper
+    - yellow_bell_pepper
+    - green_pepper
+    - orange_pepper
+    - red_pepper
+    - yellow_pepper
+  coriander:
+    - coriander
+    - cilantro
+    - coriander_leaf
+    - coriander_leaves
+  squid:
+    - squid
+    - squids
+    - calamari
+  water_spinach:
+    - water_spinach
+    - morning_glory
+    - kangkung
+    - kangkong
+    - kangkong_leaves
+    - rau_muong

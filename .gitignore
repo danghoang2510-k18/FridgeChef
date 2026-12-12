@@ -21,6 +21,7 @@ debug.keystore
 README_No.md
 
 *.json
+!ml/reports/vn24_stats.json
 
 
 

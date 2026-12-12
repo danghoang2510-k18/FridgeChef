@@ -1,0 +1,29 @@
+path: data_vn24
+train: images/train
+val: images/val
+test: images/test
+names:
+  0: egg
+  1: tomato
+  2: carrot
+  3: potato
+  4: onion
+  5: garlic
+  6: ginger
+  7: spring_onion
+  8: chicken
+  9: fish
+  10: shrimp
+  11: pork
+  12: beef
+  13: fresh_chili
+  14: lemongrass
+  15: mushroom
+  16: lemon
+  17: tofu
+  18: cucumber
+  19: cabbage
+  20: bell_pepper
+  21: coriander
+  22: squid
+  23: water_spinach
