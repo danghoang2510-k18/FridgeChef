@@ -1,8 +1,6 @@
 package com.example.util
 
-import android.widget.ImageView
 import androidx.annotation.DrawableRes
-import coil.load
 import com.example.R
 
 object ImageLoaderHelper {
@@ -20,20 +18,18 @@ object ImageLoaderHelper {
         }
     }
 
-    fun loadRecipeImage(imageView: ImageView, imageKey: String?) {
+    /**
+     * Model for Coil's AsyncImage: a URL/URI string when the key is one,
+     * otherwise the bundled drawable for that catalog key.
+     */
+    fun imageModel(imageKey: String?): Any {
         val raw = imageKey?.trim().orEmpty()
-        if (raw.startsWith("http://") || raw.startsWith("https://") ||
+        return if (raw.startsWith("http://") || raw.startsWith("https://") ||
             raw.startsWith("content://") || raw.startsWith("file://")
         ) {
-            imageView.load(raw) {
-                crossfade(true)
-                placeholder(R.drawable.img_mam_com_ca_kho)
-                error(R.drawable.img_mam_com_ca_kho)
-            }
+            raw
         } else {
-            imageView.load(drawableForKey(raw)) {
-                crossfade(true)
-            }
+            drawableForKey(raw)
         }
     }
 }
