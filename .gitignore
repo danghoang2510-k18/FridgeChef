@@ -20,10 +20,8 @@ debug.keystore
 
 README_No.md
 
-*.json
-!ml/reports/vn24_stats.json
-
-
-
-firestore.rules
-firestore.test.js
+# Firebase/Google config (google-services.json, firebase.json, firestore.rules) is committed on purpose:
+# the Android API key is not a secret; access is protected by Firestore rules and App Check.
+# Keep signing keys out of git.
+*.jks
+*.keystore

@@ -16,7 +16,8 @@ import kotlin.math.min
  * On-device YOLO11n VN-24 ingredient detector backed by LiteRT.
  *
  * Contract:
- * - Input: float32 RGB [1, 640, 640, 3] normalized to [0f, 1f]
+ * - Input: float32 RGB normalized to [0f, 1f], either NCHW [1, 3, 640, 640]
+ *   (default Ultralytics TFLite export, used by the bundled VN-24 model) or NHWC [1, 640, 640, 3]
  * - Output: [1, 28, N] or [1, N, 28] (4 bbox coords + 24 class scores)
  */
 class YoloVn24Detector(private val context: Context) {
@@ -85,12 +86,32 @@ class YoloVn24Detector(private val context: Context) {
     private var interpreter: Interpreter? = null
     private val labels: List<String> by lazy { loadLabels() }
 
-    val isReady: Boolean
-        get() = try {
-            context.assets.list("")?.contains(MODEL_ASSET) == true
-        } catch (_: Exception) {
+    /**
+     * True only when the model file exists, the interpreter can be created and
+     * its input/output shapes are ones this detector knows how to handle.
+     * The result is cached after the first successful/failed check.
+     */
+    val isReady: Boolean by lazy {
+        try {
+            if (context.assets.list("")?.contains(MODEL_ASSET) != true) return@lazy false
+            val interp = getOrCreateInterpreter()
+            inputLayout(interp.getInputTensor(0).shape()) != null &&
+                isSupportedOutput(interp.getOutputTensor(0).shape())
+        } catch (_: Throwable) {
             false
         }
+    }
+
+    private enum class InputLayout { NCHW, NHWC }
+
+    private fun inputLayout(shape: IntArray): InputLayout? = when {
+        shape.contentEquals(intArrayOf(1, 3, INPUT_SIZE, INPUT_SIZE)) -> InputLayout.NCHW
+        shape.contentEquals(intArrayOf(1, INPUT_SIZE, INPUT_SIZE, 3)) -> InputLayout.NHWC
+        else -> null
+    }
+
+    private fun isSupportedOutput(shape: IntArray): Boolean =
+        shape.size == 3 && shape[0] == 1 && (shape[1] == CHANNELS || shape[2] == CHANNELS)
 
     fun detectIngredients(bitmap: Bitmap): Result<List<ScannedIngredientDraft>> {
         return try {
@@ -120,7 +141,7 @@ class YoloVn24Detector(private val context: Context) {
     }
 
     fun detect(bitmap: Bitmap): List<Detection> {
-        require(isReady) { "Không tìm thấy mô hình $MODEL_ASSET trong assets." }
+        require(isReady) { "Mô hình $MODEL_ASSET không có trong assets hoặc không tải được." }
         val activeLabels = labels
         require(activeLabels.size == NUM_CLASSES) {
             "Danh sách nhãn cần đủ $NUM_CLASSES lớp, hiện có ${activeLabels.size}."
@@ -128,11 +149,12 @@ class YoloVn24Detector(private val context: Context) {
 
         val interp = getOrCreateInterpreter()
         val inputShape = interp.getInputTensor(0).shape()
-        require(inputShape.contentEquals(intArrayOf(1, INPUT_SIZE, INPUT_SIZE, 3))) {
-            "Đầu vào mô hình phải là [1, $INPUT_SIZE, $INPUT_SIZE, 3]."
+        val layout = requireNotNull(inputLayout(inputShape)) {
+            "Đầu vào mô hình phải là [1, 3, $INPUT_SIZE, $INPUT_SIZE] hoặc [1, $INPUT_SIZE, $INPUT_SIZE, 3], " +
+                "hiện là ${inputShape.contentToString()}."
         }
         val outShape = interp.getOutputTensor(0).shape()
-        require(outShape.size == 3 && outShape[0] == 1 && (outShape[1] == CHANNELS || outShape[2] == CHANNELS)) {
+        require(isSupportedOutput(outShape)) {
             "Đầu ra YOLO phải là [1, $CHANNELS, N] hoặc [1, N, $CHANNELS]."
         }
 
@@ -153,10 +175,19 @@ class YoloVn24Detector(private val context: Context) {
         letterboxed.getPixels(pixels, 0, INPUT_SIZE, 0, 0, INPUT_SIZE, INPUT_SIZE)
         val inputBuffer = ByteBuffer.allocateDirect(INPUT_SIZE * INPUT_SIZE * 3 * 4)
             .order(ByteOrder.nativeOrder())
-        for (pixel in pixels) {
-            inputBuffer.putFloat(((pixel shr 16) and 0xFF) / 255f)
-            inputBuffer.putFloat(((pixel shr 8) and 0xFF) / 255f)
-            inputBuffer.putFloat((pixel and 0xFF) / 255f)
+        when (layout) {
+            // Planar: all R values, then all G, then all B
+            InputLayout.NCHW -> for (shift in intArrayOf(16, 8, 0)) {
+                for (pixel in pixels) {
+                    inputBuffer.putFloat(((pixel shr shift) and 0xFF) / 255f)
+                }
+            }
+            // Interleaved: R, G, B per pixel
+            InputLayout.NHWC -> for (pixel in pixels) {
+                inputBuffer.putFloat(((pixel shr 16) and 0xFF) / 255f)
+                inputBuffer.putFloat(((pixel shr 8) and 0xFF) / 255f)
+                inputBuffer.putFloat((pixel and 0xFF) / 255f)
+            }
         }
         inputBuffer.rewind()
 

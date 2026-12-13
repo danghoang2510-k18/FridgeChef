@@ -22,6 +22,7 @@ import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -43,6 +44,13 @@ class BepRepository(private val db: FirebaseFirestore) {
     }
 
     private fun userDoc(uid: String) = db.collection("users").document(uid)
+
+    /** Shared feed: every signed-in user reads the same root collection. */
+    private fun communityPosts() = db.collection(COMMUNITY_POSTS)
+
+    /** Per-user like / bookmark state, kept outside the shared post document. */
+    private fun postLikes(uid: String) = userDoc(uid).collection("post_likes")
+    private fun postBookmarks(uid: String) = userDoc(uid).collection("post_bookmarks")
 
     fun observeProfile(): Flow<UserProfile?> = flow {
         val uid = requireUserId()
@@ -144,21 +152,28 @@ class BepRepository(private val db: FirebaseFirestore) {
 
     fun observeCommunityPosts(): Flow<List<CommunityPost>> = flow {
         val uid = requireUserId()
-        val path = "users/$uid/community_posts"
+        val path = COMMUNITY_POSTS
+        val postsFlow = communityPosts()
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(COMMUNITY_FEED_LIMIT)
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(
+                    CommunityPost::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+            }
+        val likedIdsFlow = postLikes(uid).snapshots().map { snap -> snap.documents.map { it.id }.toSet() }
+        val bookmarkedIdsFlow = postBookmarks(uid).snapshots().map { snap -> snap.documents.map { it.id }.toSet() }
         emitAll(
-            userDoc(uid).collection("community_posts")
-                .orderBy("createdAt", Query.Direction.DESCENDING)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(
-                        CommunityPost::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
+            combine(postsFlow, likedIdsFlow, bookmarkedIdsFlow) { posts, likedIds, bookmarkedIds ->
+                posts.map { post ->
+                    post.copy(liked = post.id in likedIds, bookmarked = post.id in bookmarkedIds)
                 }
-                .catch { error ->
-                    unwrapAndLog(error, OperationType.LIST, path, uid)
-                    throw error
-                }
+            }.catch { error ->
+                unwrapAndLog(error, OperationType.LIST, path, uid)
+                throw error
+            }
         )
     }
 
@@ -194,7 +209,10 @@ class BepRepository(private val db: FirebaseFirestore) {
                 val batch = db.batch()
                 val profile = UserProfile(
                     userId = uid,
-                    displayName = user.displayName?.takeIf { it.isNotBlank() } ?: "Đầu Bếp BếpAI",
+                    displayName = when {
+                        user.isAnonymous -> "Admin"
+                        else -> user.displayName?.takeIf { it.isNotBlank() } ?: "Đầu Bếp BếpAI"
+                    },
                     bio = "Yêu nấu ăn gia đình và khám phá công thức chuẩn vị Việt cùng AI.",
                     avatarUrl = user.photoUrl?.toString().orEmpty(),
                     levelTitle = "BếpAI Master",
@@ -211,8 +229,13 @@ class BepRepository(private val db: FirebaseFirestore) {
                 CatalogData.starterCollections(uid).forEach { col ->
                     batch.set(userDoc(uid).collection("collections").document(), col.toCreateMap(uid))
                 }
-                CatalogData.starterCommunityPosts(uid).forEach { post ->
-                    batch.set(userDoc(uid).collection("community_posts").document(), post.toCreateMap(uid))
+                // The feed is shared now, so starter posts are only seeded once, by the first user,
+                // instead of being copied for every new account.
+                val feedIsEmpty = communityPosts().limit(1).get().await().isEmpty
+                if (feedIsEmpty) {
+                    CatalogData.starterCommunityPosts(uid).forEach { post ->
+                        batch.set(communityPosts().document(), post.toCreateMap(uid))
+                    }
                 }
                 CatalogData.starterNotifications(uid).forEach { notif ->
                     batch.set(userDoc(uid).collection("notifications").document(), notif.toCreateMap(uid))
@@ -469,20 +492,31 @@ class BepRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun togglePostLike(post: CommunityPost): Result<Unit> {
-        var path = "users/community_posts/${post.id}"
+        var path = "$COMMUNITY_POSTS/${post.id}"
         return try {
             val uid = requireUserId()
-            val ref = userDoc(uid).collection("community_posts").document(post.id)
-            path = ref.path
-            val nextLiked = !post.liked
-            val nextLikes = if (nextLiked) post.likesCount + 1 else (post.likesCount - 1).coerceAtLeast(0)
-            ref.update(
+            val postRef = communityPosts().document(post.id)
+            val likeRef = postLikes(uid).document(post.id)
+            path = postRef.path
+            // The like marker and the counter change in one batch; firestore.rules checks both
+            // so a user can only add or remove exactly one like.
+            val batch = db.batch()
+            if (post.liked) {
+                batch.delete(likeRef)
+            } else {
+                batch.set(
+                    likeRef,
+                    mapOf("postId" to post.id, "createdAt" to FieldValue.serverTimestamp())
+                )
+            }
+            batch.update(
+                postRef,
                 mapOf(
-                    "liked" to nextLiked,
-                    "likesCount" to nextLikes,
+                    "likesCount" to FieldValue.increment(if (post.liked) -1L else 1L),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-            ).await()
+            )
+            batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -493,17 +527,18 @@ class BepRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun togglePostBookmark(post: CommunityPost): Result<Unit> {
-        var path = "users/community_posts/${post.id}"
+        var path = "users/post_bookmarks/${post.id}"
         return try {
             val uid = requireUserId()
-            val ref = userDoc(uid).collection("community_posts").document(post.id)
+            val ref = postBookmarks(uid).document(post.id)
             path = ref.path
-            ref.update(
-                mapOf(
-                    "bookmarked" to !post.bookmarked,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            if (post.bookmarked) {
+                ref.delete().await()
+            } else {
+                ref.set(
+                    mapOf("postId" to post.id, "createdAt" to FieldValue.serverTimestamp())
+                ).await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -514,11 +549,15 @@ class BepRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun createCommunityPost(caption: String, hashtag: String, recipeTitle: String, imageKey: String): Result<Unit> {
-        var path = "users/community_posts"
+        var path = COMMUNITY_POSTS
         return try {
             val uid = requireUserId()
-            val authorName = auth.currentUser?.displayName?.takeIf { it.isNotBlank() } ?: "Đầu Bếp BếpAI"
-            val ref = userDoc(uid).collection("community_posts").document()
+            // Prefer the profile name (anonymous demo users have no Firebase displayName).
+            val profileName = userDoc(uid).get().await().getString("displayName")
+            val authorName = profileName?.takeIf { it.isNotBlank() }
+                ?: auth.currentUser?.displayName?.takeIf { it.isNotBlank() }
+                ?: "Đầu Bếp BếpAI"
+            val ref = communityPosts().document()
             path = ref.path
             val post = CommunityPost(
                 userId = uid,
@@ -528,10 +567,8 @@ class BepRepository(private val db: FirebaseFirestore) {
                 hashtag = hashtag.ifBlank { "#BuaCom20Phut" },
                 recipeTitle = recipeTitle,
                 imageKey = imageKey.ifBlank { "banh_xeo_rau_muong" },
-                likesCount = 1,
-                commentsCount = 0,
-                liked = true,
-                bookmarked = false
+                likesCount = 0,
+                commentsCount = 0
             )
             val batch = db.batch()
             batch.set(ref, post.toCreateMap(uid))
@@ -611,5 +648,10 @@ class BepRepository(private val db: FirebaseFirestore) {
         if (toLog != null && auth.currentUser?.uid == expectedUid) {
             handleFirestoreError(toLog, op, path)
         }
+    }
+
+    private companion object {
+        const val COMMUNITY_POSTS = "community_posts"
+        const val COMMUNITY_FEED_LIMIT = 50L
     }
 }

@@ -22,7 +22,8 @@
     <string name="login_demo_hint">Tài khoản dùng thử: admin / admin</string>
     <string name="login_invalid_credentials">Tên đăng nhập hoặc mật khẩu chưa đúng.</string>
     <string name="login_empty_fields">Vui lòng nhập tên đăng nhập và mật khẩu.</string>
-    <string name="login_demo_session_message">Đã đăng nhập chế độ dùng thử. Dữ liệu tài khoản chưa kết nối API.</string>
+    <string name="login_demo_session_message">Đã đăng nhập tài khoản dùng thử. Dữ liệu được lưu trên Firebase nhưng sẽ mất khi đăng xuất.</string>
+    <string name="login_demo_failed_message">Không đăng nhập được tài khoản dùng thử. Hãy kiểm tra mạng hoặc bật Anonymous Auth trong Firebase Console.</string>
     <string name="auth_benefit_1">Nhận diện nguyên liệu tức thì bằng Camera AI</string>
     <string name="auth_benefit_2">Đồng bộ công thức, bộ sưu tập &amp; danh sách đi chợ</string>
     <string name="auth_benefit_3">Chế độ nấu trực tiếp đọc bước &amp; hẹn giờ thông minh</string>

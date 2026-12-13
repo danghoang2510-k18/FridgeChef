@@ -79,7 +79,6 @@ fun HomeScreen(nav: AppNavigator) {
     val profile = (profileState as? UiState.Success)?.data
     val greeting = when {
         profile != null -> "Chào ${profile.displayName}!"
-        vm.uid == "demo_admin" -> "Chào Admin!"
         else -> "Chào bạn!"
     }
     val pantryCount = (pantryState as? UiState.Success)?.data?.count { it.selected && !it.pantryItem } ?: 0

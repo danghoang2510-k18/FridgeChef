@@ -174,14 +174,19 @@ class BepViewModel(
         _scannedBitmap.value = bitmap
         viewModelScope.launch {
             _aiScanState.value = UiState.Loading
-            val localDrafts = if (yoloDetector.isReady) {
-                withContext(Dispatchers.Default) {
+            // isReady loads the model on first use, so keep it off the main thread
+            val localDrafts = withContext(Dispatchers.Default) {
+                if (yoloDetector.isReady) {
                     yoloDetector.detectIngredients(bitmap)
-                }.onFailure { err ->
-                    Log.w(TAG, "On-device YOLO VN-24 failed, falling back to Gemini: ${err.message}")
-                }.getOrNull().orEmpty()
-            } else {
-                emptyList()
+                        .onSuccess { Log.d(TAG, "On-device YOLO VN-24 detected ${it.size} ingredient(s)") }
+                        .onFailure { err ->
+                            Log.w(TAG, "On-device YOLO VN-24 failed, falling back to Gemini: ${err.message}")
+                        }
+                        .getOrNull().orEmpty()
+                } else {
+                    Log.w(TAG, "On-device YOLO VN-24 not ready, falling back to Gemini")
+                    emptyList()
+                }
             }
 
             val result = if (localDrafts.isNotEmpty()) {

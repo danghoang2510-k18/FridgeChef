@@ -251,8 +251,8 @@ data class CommunityPost(
         if (imageKey.isNotBlank()) put("imageKey", imageKey.trim().take(500))
         put("likesCount", likesCount.coerceIn(0, 1000000))
         put("commentsCount", commentsCount.coerceIn(0, 100000))
-        put("liked", liked)
-        put("bookmarked", bookmarked)
+        // liked / bookmarked are per-user state (users/{uid}/post_likes, post_bookmarks),
+        // filled in by BepRepository.observeCommunityPosts(), so they are not stored on the shared post.
         put("createdAt", FieldValue.serverTimestamp())
         put("updatedAt", FieldValue.serverTimestamp())
     }

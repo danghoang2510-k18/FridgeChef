@@ -1,0 +1,6 @@
+{
+  "name": "BếpAI",
+  "description": "Trợ lý nấu ăn thông minh với AI nhận diện nguyên liệu tủ lạnh, gợi ý công thức, chế độ nấu trực tiếp và cộng đồng ẩm thực.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,6 +1,7 @@
 package com.example
 
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -15,7 +16,11 @@ import com.example.ui.BepApp
 import com.example.ui.theme.BepTheme
 import com.example.util.AuthHelper
 import com.example.util.configureAppCheck
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 
 /**
  * Single-activity host. All UI is Jetpack Compose ([BepApp]); this class only tracks who is signed in.
@@ -24,9 +29,8 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var credentialManager: CredentialManager
 
-    /** Firebase uid, "demo_admin" for the demo account, or null when signed out. */
+    /** Firebase uid (Google or anonymous demo account), or null when signed out. */
     private var activeUid by mutableStateOf<String?>(null)
-    private var isDemoSession by mutableStateOf(false)
     private var startupMessage by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,22 +68,30 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 AuthHelper.authStateFlow().collect { user ->
-                    val newUid = user?.uid
-                    if (newUid != null) {
-                        isDemoSession = false
-                        activeUid = newUid
-                    } else if (!isDemoSession) {
-                        activeUid = null
-                    }
+                    activeUid = user?.uid
                 }
             }
         }
     }
 
+    /**
+     * Demo account (admin/admin) signs in with Firebase Anonymous Auth so it gets a real uid
+     * and can read/write Firestore like a normal user. Requires the Anonymous provider to be
+     * enabled in Firebase Console > Authentication > Sign-in method.
+     */
     private fun signInDemoAccount() {
-        isDemoSession = true
-        activeUid = DEMO_UID
-        startupMessage = getString(R.string.login_demo_session_message)
+        lifecycleScope.launch {
+            try {
+                Firebase.auth.signInAnonymously().await()
+                // activeUid is updated by authStateFlow.
+                startupMessage = getString(R.string.login_demo_session_message)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Anonymous (demo) sign-in failed", e)
+                startupMessage = getString(R.string.login_demo_failed_message)
+            }
+        }
     }
 
     private fun signOut() {
@@ -87,14 +99,12 @@ class MainActivity : ComponentActivity() {
             credentialManager = credentialManager,
             scope = lifecycleScope,
             onSignOutComplete = {
-                // Firebase sign-out does not end a demo session, so clear it here as well.
-                isDemoSession = false
                 activeUid = null
             }
         )
     }
 
     private companion object {
-        const val DEMO_UID = "demo_admin"
+        const val TAG = "MainActivity"
     }
 }
