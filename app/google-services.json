@@ -22,6 +22,22 @@
           }
         },
         {
+          "client_id": "44236043387-f9fklb44o3m12tbjb6ldje1olfoa894m.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.bepai.vktmrx",
+            "certificate_hash": "db10b9a0db670bcd9d2c495f3f0d72ee7986772a"
+          }
+        },
+        {
+          "client_id": "44236043387-i29el72kdbsavveb5um4uhflpasrpcsg.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.bepai.vktmrx",
+            "certificate_hash": "e6fba1cde5577c893acd9cd65887e5655fdc85ae"
+          }
+        },
+        {
           "client_id": "44236043387-jq2dt1q9g7g8268r07obg26do3rir0ij.apps.googleusercontent.com",
           "client_type": 3
         }
@@ -50,6 +66,14 @@
         }
       },
       "oauth_client": [
+        {
+          "client_id": "44236043387-ncmqcmcui1ut7hd5s7fc9v9put39dutn.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.bepai.vxkpqm",
+            "certificate_hash": "e6fba1cde5577c893acd9cd65887e5655fdc85ae"
+          }
+        },
         {
           "client_id": "44236043387-q87auoek3cgag55ke982t5eq857kfvg6.apps.googleusercontent.com",
           "client_type": 1,
