@@ -5,6 +5,9 @@ const {
 } = require("@firebase/rules-unit-testing");
 const { test, before, after, beforeEach } = require("node:test");
 const fs = require("node:fs");
+const firebase = require("firebase/compat/app");
+require("firebase/compat/firestore");
+const { serverTimestamp, increment } = firebase.firestore.FieldValue;
 
 let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
@@ -231,7 +234,7 @@ test("UserRecipe create, partial update, invalid difficulty enum rejection, and 
     })
   );
 
-  // Collections, ShoppingItems, CommunityPosts, Notifications
+  // Collections, ShoppingItems, shared CommunityPosts, Notifications
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("collections").doc("col_1").set({
       userId: ALICE_UID,
@@ -257,7 +260,7 @@ test("UserRecipe create, partial update, invalid difficulty enum rejection, and 
   );
 
   await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("community_posts").doc("post_1").set({
+    aliceDb.collection("community_posts").doc("post_1").set({
       userId: ALICE_UID,
       authorName: "Minh Anh",
       authorBadge: "BếpAI Master",
@@ -268,8 +271,6 @@ test("UserRecipe create, partial update, invalid difficulty enum rejection, and 
       imageKey: "thit_kho_tau",
       likesCount: 1,
       commentsCount: 0,
-      liked: true,
-      bookmarked: false,
       createdAt: created,
       updatedAt: created,
     })
@@ -289,4 +290,77 @@ test("UserRecipe create, partial update, invalid difficulty enum rejection, and 
       updatedAt: created,
     })
   );
+});
+
+test("New account can check the shared feed, initialize its profile, and save a scan atomically", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const profile = aliceDb.collection("users").doc(ALICE_UID);
+  const ingredients = profile.collection("pantry_items");
+
+  // ensureUserSeeded reads this before committing the new user's profile.
+  await assertSucceeds(aliceDb.collection("community_posts").limit(1).get());
+
+  const batch = aliceDb.batch();
+  batch.set(profile, {
+    userId: ALICE_UID, displayName: "Đầu Bếp Mới", levelTitle: "BếpAI Master",
+    recipesCount: 0, cooksnapsCount: 0, savedCount: 0, aiScansCount: 0,
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  });
+  batch.set(ingredients.doc("starter"), {
+    userId: ALICE_UID, name: "Trứng gà", quantity: "2 quả",
+    category: "Tươi sống", freshness: "Tươi mới", pantryItem: false, selected: true,
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  });
+  await assertSucceeds(batch.commit());
+
+  const scan = aliceDb.batch();
+  scan.set(ingredients.doc("scanned"), {
+    userId: ALICE_UID, name: "Cà chua", quantity: "1 quả",
+    category: "Rau củ", freshness: "Tươi mới", pantryItem: false, selected: true,
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  });
+  scan.update(profile, { aiScansCount: increment(1), updatedAt: serverTimestamp() });
+  await assertSucceeds(scan.commit());
+  const { strict: assert } = require("node:assert");
+  assert.equal((await profile.get()).data().aiScansCount, 1);
+  assert.equal((await ingredients.get()).size, 2);
+
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).update({
+    aiScansCount: increment(1), updatedAt: serverTimestamp(),
+  }));
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("pantry_items").get());
+});
+
+test("Shared feed keeps private markers and restricts cross-user changes", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const post = aliceDb.collection("community_posts").doc("shared_post");
+  await assertSucceeds(post.set({
+    userId: ALICE_UID, authorName: "Minh Anh", caption: "Bữa cơm nhà",
+    likesCount: 0, commentsCount: 0,
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  }));
+  await assertSucceeds(bobDb.collection("community_posts").limit(100).get());
+  await assertFails(bobDb.collection("community_posts").get());
+  await assertFails(testEnv.unauthenticatedContext().firestore().collection("community_posts").limit(1).get());
+
+  const bobPost = bobDb.collection("community_posts").doc("shared_post");
+  await assertFails(bobPost.update({ caption: "Nội dung bị sửa", updatedAt: serverTimestamp() }));
+  await assertFails(bobPost.update({ likesCount: 1, updatedAt: serverTimestamp() }));
+  const marker = bobDb.collection("users").doc(BOB_UID).collection("post_likes").doc("shared_post");
+  const like = bobDb.batch();
+  like.set(marker, { postId: "shared_post", createdAt: serverTimestamp() });
+  like.update(bobPost, { likesCount: increment(1), updatedAt: serverTimestamp() });
+  await assertSucceeds(like.commit());
+  await assertFails(aliceDb.collection("users").doc(BOB_UID).collection("post_likes").get());
+
+  const unlike = bobDb.batch();
+  unlike.delete(marker);
+  unlike.update(bobPost, { likesCount: increment(-1), updatedAt: serverTimestamp() });
+  await assertSucceeds(unlike.commit());
+  await assertSucceeds(bobDb.collection("users").doc(BOB_UID).collection("post_bookmarks").doc("shared_post").set({
+    postId: "shared_post", createdAt: serverTimestamp(),
+  }));
+  await assertFails(aliceDb.collection("users").doc(BOB_UID).collection("post_bookmarks").get());
 });
