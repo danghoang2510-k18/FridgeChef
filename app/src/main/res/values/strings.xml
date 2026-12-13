@@ -13,6 +13,7 @@
     <string name="auth_title">Trợ lý BếpAI thông minh</string>
     <string name="auth_subtitle">Quét nguyên liệu trong tủ lạnh bằng AI, gợi ý món Việt ngon và nấu ăn từng bước thật dễ dàng.</string>
     <string name="auth_google_cta">Đăng nhập với Google</string>
+    <string name="auth_google_reauth_failed">Google không xác thực được tài khoản. Vui lòng thử lại hoặc liên hệ người quản lý ứng dụng.</string>
     <string name="auth_account_cta">Đăng nhập bằng tài khoản</string>
     <string name="login_title">Chào mừng trở lại!</string>
     <string name="login_subtitle">Đăng nhập để khám phá trọn vẹn căn bếp BếpAI của bạn.</string>
