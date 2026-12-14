@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Cấu hình Facebook Login. Lấy ở Meta for Developers:
+    - facebook_app_id: Bảng điều khiển ứng dụng > Cài đặt ứng dụng > Thông tin cơ bản > "ID ứng dụng"
+    - facebook_client_token: Cài đặt ứng dụng > Nâng cao > Bảo mật > "Mã ứng dụng khách" (Client token)
+    - fb_login_protocol_scheme: "fb" + App ID (ví dụ fb1234567890)
+    KHÔNG đặt App Secret ở đây. App Secret chỉ dán vào Firebase Console.
+-->
+<resources>
+    <string name="facebook_app_id" translatable="false">1195318909908817</string>
+    <string name="facebook_client_token" translatable="false">5210438767e94f5e258c6b14ac98f75a</string>
+    <string name="fb_login_protocol_scheme" translatable="false">fb1195318909908817</string>
+</resources>

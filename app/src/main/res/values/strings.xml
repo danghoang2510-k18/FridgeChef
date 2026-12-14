@@ -13,6 +13,10 @@
     <string name="auth_title">Trợ lý BếpAI thông minh</string>
     <string name="auth_subtitle">Quét nguyên liệu trong tủ lạnh bằng AI, gợi ý món Việt ngon và nấu ăn từng bước thật dễ dàng.</string>
     <string name="auth_google_cta">Đăng nhập với Google</string>
+    <string name="auth_facebook_cta">Đăng nhập với Facebook</string>
+    <string name="auth_facebook_not_configured">Chưa cấu hình Facebook App ID (res/values/facebook_config.xml).</string>
+    <string name="auth_facebook_failed">Đăng nhập Facebook thất bại. Vui lòng thử lại.</string>
+    <string name="auth_facebook_collision">Email này đã được dùng với cách đăng nhập khác (ví dụ Google). Hãy đăng nhập bằng cách đó.</string>
     <string name="auth_account_cta">Đăng nhập bằng tài khoản</string>
     <string name="login_title">Chào mừng trở lại!</string>
     <string name="login_subtitle">Đăng nhập để khám phá trọn vẹn căn bếp BếpAI của bạn.</string>
