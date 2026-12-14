@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -33,7 +35,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -111,12 +116,29 @@ fun HomeScreen(nav: AppNavigator) {
                             Modifier
                                 .align(Alignment.TopEnd)
                                 .offset(x = 2.dp, y = (-2).dp)
-                                .size(18.dp)
+                                .heightIn(min = 18.dp)
+                                .widthIn(min = 18.dp)
                                 .clip(CircleShape)
-                                .background(BepColors.Error),
+                                .background(BepColors.Error)
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(unread.toString(), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                unread.toString(),
+                                color = Color.White,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 10.sp,
+                                    lineHeight = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                    lineHeightStyle = LineHeightStyle(
+                                        alignment = LineHeightStyle.Alignment.Center,
+                                        trim = LineHeightStyle.Trim.None
+                                    )
+                                )
+                            )
                         }
                     }
                 }
@@ -142,7 +164,7 @@ fun HomeScreen(nav: AppNavigator) {
                         .height(50.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(BepColors.SurfaceContainerLow)
-                        .clickable { nav.switchTab(MainTab.EXPLORE) }
+                        .clickable { nav.openRecipeSearch() }
                         .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -171,8 +193,6 @@ fun HomeScreen(nav: AppNavigator) {
                 Pill(stringResource(R.string.home_hero_badge), container = Color.White.copy(alpha = 0.2f), content = Color.White, icon = R.drawable.ic_sparkle)
                 Spacer(Modifier.height(10.dp))
                 Text(stringResource(R.string.home_hero_title), color = Color.White, style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(6.dp))
-                Text(stringResource(R.string.home_hero_subtitle), color = Color.White.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(14.dp))
                 PrimaryButton(
                     stringResource(R.string.home_hero_cta),
@@ -234,10 +254,10 @@ fun HomeScreen(nav: AppNavigator) {
         if (topPost != null) {
             item {
                 Spacer(Modifier.height(16.dp))
-                SectionHeader(stringResource(R.string.home_cooksnap_title), Modifier.padding(horizontal = ScreenPadding))
+                SectionHeader(stringResource(R.string.home_cooksnap_title), Modifier.padding(horizontal = ScreenPadding), actionText = stringResource(R.string.home_see_all), onAction = { nav.switchTab(MainTab.EXPLORE, exploreCommunity = true) })
                 Spacer(Modifier.height(8.dp))
                 BepCard(
-                    onClick = { nav.switchTab(MainTab.EXPLORE, exploreCommunity = true) },
+                    onClick = { nav.openPost(topPost.id) },
                     modifier = Modifier
                         .padding(horizontal = ScreenPadding)
                         .fillMaxWidth()
@@ -251,9 +271,10 @@ fun HomeScreen(nav: AppNavigator) {
                         )
                         Column(Modifier.padding(14.dp)) {
                             Text(
-                                "${topPost.authorName} • ${topPost.hashtag}",
+                                topPost.authorName,
                                 color = BepColors.Primary,
-                                style = MaterialTheme.typography.labelLarge
+                                style = MaterialTheme.typography.labelLarge,
+                                modifier = Modifier.clickable { nav.openAuthor(topPost.userId, topPost.authorName) }
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(topPost.caption, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)

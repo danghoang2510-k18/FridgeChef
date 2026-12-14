@@ -29,8 +29,9 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var credentialManager: CredentialManager
 
-    /** Firebase uid (Google or anonymous demo account), or null when signed out. */
+    /** Firebase uid (Google or verified email account), or null when signed out. */
     private var activeUid by mutableStateOf<String?>(null)
+    private var pendingPostId by mutableStateOf<String?>(null)
     private var startupMessage by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,16 +40,19 @@ class MainActivity : ComponentActivity() {
         // Configure Firebase App Check before UI, ViewModels, or any Firebase call
         configureAppCheck(this, intent)
 
+        Firebase.auth.setLanguageCode("vi")
         enableEdgeToEdge()
         credentialManager = CredentialManager.create(this)
 
+        pendingPostId = intent.getStringExtra("open_post")
         setContent {
             BepTheme {
                 BepApp(
                     uid = activeUid,
+                    pendingPostId = pendingPostId,
+                    onPostOpened = { pendingPostId = null },
                     activity = this,
                     credentialManager = credentialManager,
-                    onDemoSignIn = ::signInDemoAccount,
                     onSignOut = ::signOut,
                     startupMessage = startupMessage,
                     onStartupMessageShown = { startupMessage = null }
@@ -69,32 +73,22 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 AuthHelper.authStateFlow().collect { user ->
                     activeUid = user?.uid
+                    if (user != null) com.example.util.CookingTimer.restore(this@MainActivity)
                 }
             }
         }
     }
 
-    /**
-     * Demo account (admin/admin) signs in with Firebase Anonymous Auth so it gets a real uid
-     * and can read/write Firestore like a normal user. Requires the Anonymous provider to be
-     * enabled in Firebase Console > Authentication > Sign-in method.
-     */
-    private fun signInDemoAccount() {
-        lifecycleScope.launch {
-            try {
-                Firebase.auth.signInAnonymously().await()
-                // activeUid is updated by authStateFlow.
-                startupMessage = getString(R.string.login_demo_session_message)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Anonymous (demo) sign-in failed", e)
-                startupMessage = getString(R.string.login_demo_failed_message)
-            }
-        }
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingPostId = intent.getStringExtra("open_post")
     }
 
     private fun signOut() {
+        pendingPostId = null
+        activeUid?.let { com.example.util.CookingTimer.cancelUser(this, it) }
+        com.example.util.AppNotifications.cancel(this)
         AuthHelper.signOut(
             credentialManager = credentialManager,
             scope = lifecycleScope,

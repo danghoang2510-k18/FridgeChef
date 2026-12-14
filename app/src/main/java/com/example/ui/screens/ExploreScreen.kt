@@ -2,35 +2,13 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,18 +18,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
-import com.example.data.model.CommunityPost
 import com.example.data.model.UiState
 import com.example.data.repository.CatalogData
-import com.example.ui.components.BepCard
-import com.example.ui.components.BepIcon
-import com.example.ui.components.ChoiceChipRow
-import com.example.ui.components.EmptyState
-import com.example.ui.components.PrimaryButton
-import com.example.ui.components.RecipeImage
-import com.example.ui.components.ScreenPadding
-import com.example.ui.components.TwoFieldDialog
-import com.example.ui.components.recipeGrid
+import com.example.data.repository.FeedKind
+import com.example.data.repository.FeedSpec
+import com.example.ui.components.*
 import com.example.ui.navigation.AppNavigator
 import com.example.ui.theme.BepColors
 
@@ -60,50 +31,36 @@ fun ExploreScreen(nav: AppNavigator, openCommunity: Boolean) {
     val vm = nav.viewModel
     val recipes by vm.allRecipes.collectAsStateWithLifecycle()
     val pantryState by vm.pantryState.collectAsStateWithLifecycle()
-    val postsState by vm.communityPostsState.collectAsStateWithLifecycle()
     val pantryOnly by vm.exploreFilterPantryOnly.collectAsStateWithLifecycle()
-
     var communityMode by rememberSaveable(openCommunity) { mutableStateOf(openCommunity) }
+    LaunchedEffect(openCommunity) { communityMode = openCommunity }
+    var following by rememberSaveable { mutableStateOf(false) }
     var selectedCategory by rememberSaveable { mutableStateOf(CatalogData.featuredCategories.first()) }
     var query by rememberSaveable { mutableStateOf("") }
-    var showShareDialog by remember { mutableStateOf(false) }
-
-    val pantryNames = (pantryState as? UiState.Success)?.data
-        ?.filter { it.selected && !it.pantryItem }
-        ?.map { it.name.lowercase() }
-        .orEmpty()
+    val pantryNames = (pantryState as? UiState.Success)?.data?.filter { it.selected && !it.pantryItem }?.map { it.name }.orEmpty()
     val q = query.trim().lowercase()
     val filtered = recipes.filter { recipe ->
-        val matchesQuery = q.isEmpty() ||
-            recipe.title.lowercase().contains(q) ||
-            recipe.ingredients.any { it.name.lowercase().contains(q) } ||
-            recipe.tags.any { it.lowercase().contains(q) }
-        val matchesPantry = !pantryOnly || pantryNames.isEmpty() ||
-            recipe.ingredients.any { ing ->
-                val n = ing.name.lowercase()
-                pantryNames.any { p -> n.contains(p) || p.contains(n) }
-            }
-        matchesQuery && recipe.matchesCategory(selectedCategory) && matchesPantry
+        val matchesQuery = q.isEmpty() || recipe.title.lowercase().contains(q) || recipe.ingredients.any { it.name.lowercase().contains(q) } || recipe.tags.any { it.lowercase().contains(q) }
+        matchesQuery && recipe.matchesCategory(selectedCategory) && (!pantryOnly || recipe.matchPercent == 100)
     }
-    val posts = (postsState as? UiState.Success)?.data.orEmpty()
-
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(BepColors.Background)
-    ) {
-        LazyColumn(contentPadding = PaddingValues(bottom = 96.dp)) {
-            item {
-                Text(
-                    if (communityMode) "Bảng tin cộng đồng" else "Khám phá món ngon",
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 12.dp)
-                )
-                ModeSwitcher(communityMode, onChange = { communityMode = it })
-                Spacer(Modifier.height(14.dp))
+    Column(Modifier.fillMaxSize().background(BepColors.Background)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (communityMode) "Cooksnap" else "Khám phá món ngon", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+            if (communityMode) SmallIconAction(R.drawable.ic_recipe_settings, "Quản lý cộng đồng", nav::openSocialSettings)
+        }
+        ModeSwitcher(communityMode) { communityMode = it }
+        if (communityMode) {
+            CommunityFeedContent(nav, FeedSpec(if (following) FeedKind.FOLLOWING else FeedKind.ALL), Modifier.weight(1f)) {
+                Column(Modifier.padding(horizontal = ScreenPadding, vertical = 8.dp)) {
+                    SecondaryButton("Bạn vừa nấu món gì?", nav::openCooksnap, icon = R.drawable.ic_gallery, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = !following, onClick = { following = false }, label = { Text("Mới nhất") })
+                        FilterChip(selected = following, onClick = { following = true }, label = { Text("Đang theo dõi") })
+                    }
+                }
             }
-
-            if (!communityMode) {
+        } else Box(Modifier.weight(1f)) {
+            LazyColumn(contentPadding = PaddingValues(top = 14.dp, bottom = 96.dp)) {
                 item {
                     OutlinedTextField(
                         value = query,
@@ -134,10 +91,9 @@ fun ExploreScreen(nav: AppNavigator, openCommunity: Boolean) {
                             Text("Chỉ món nấu được từ tủ lạnh", style = MaterialTheme.typography.titleSmall)
                             Text("${pantryNames.size} nguyên liệu đang chọn", style = MaterialTheme.typography.bodySmall, color = BepColors.TextSecondary)
                         }
-                        Switch(
+                        BepSwitch(
                             checked = pantryOnly,
                             onCheckedChange = vm::setExplorePantryOnly,
-                            colors = SwitchDefaults.colors(checkedTrackColor = BepColors.PrimaryContainer)
                         )
                     }
                     Text(
@@ -151,63 +107,12 @@ fun ExploreScreen(nav: AppNavigator, openCommunity: Boolean) {
                 if (filtered.isEmpty()) {
                     item { EmptyState("Không tìm thấy món phù hợp. Thử từ khóa hoặc bộ lọc khác nhé!", icon = R.drawable.ic_search) }
                 }
-            } else {
-                item {
-                    PrimaryButton(
-                        "Chia sẻ Cooksnap của bạn",
-                        onClick = { showShareDialog = true },
-                        icon = R.drawable.ic_camera_ai,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = ScreenPadding)
-                    )
-                    Spacer(Modifier.height(12.dp))
-                }
-                items(posts, key = { it.id }) { post ->
-                    CommunityPostCard(
-                        post = post,
-                        onLike = { vm.toggleCommunityLike(post) },
-                        onBookmark = { vm.toggleCommunityBookmark(post) },
-                        onRecipe = {
-                            val recipe = vm.selectRecipeById(post.recipeId)
-                            if (recipe != null) nav.openRecipeDetail(recipe)
-                            else nav.showMessage("Món '${post.recipeTitle}' chưa có chi tiết.")
-                        },
-                        modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 8.dp)
-                    )
-                }
-                if (posts.isEmpty()) {
-                    item { EmptyState("Chưa có bài đăng nào trong cộng đồng.") }
-                }
             }
-        }
-
-        if (!communityMode) {
-            FloatingActionButton(
-                onClick = nav::openCreateRecipe,
-                containerColor = BepColors.PrimaryContainer,
-                contentColor = Color.White,
-                shape = CircleShape,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(20.dp)
-            ) {
+            FloatingActionButton(onClick = nav::openCreateRecipe, containerColor = BepColors.PrimaryContainer, contentColor = Color.White,
+                shape = CircleShape, modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp)) {
                 BepIcon(R.drawable.ic_add, "Đăng công thức", tint = Color.White)
             }
         }
-    }
-
-    if (showShareDialog) {
-        TwoFieldDialog(
-            title = "Chia sẻ Cooksnap #BuaCom20Phut",
-            firstLabel = "Tên món bạn vừa nấu (vd: Thịt kho tàu)",
-            secondLabel = "Chia sẻ cảm nhận với cộng đồng...",
-            confirmText = "Đăng bài",
-            onConfirm = { dish, caption ->
-                if (caption.isNotBlank()) vm.createCommunityPost(caption.trim(), dish.trim())
-            },
-            onDismiss = { showShareDialog = false }
-        )
     }
 }
 
@@ -235,80 +140,6 @@ private fun ModeSwitcher(community: Boolean, onChange: (Boolean) -> Unit) {
                     .clickable { onChange(isCommunity) }
                     .padding(vertical = 10.dp)
             )
-        }
-    }
-}
-
-@Composable
-private fun CommunityPostCard(
-    post: CommunityPost,
-    onLike: () -> Unit,
-    onBookmark: () -> Unit,
-    onRecipe: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    BepCard(modifier = modifier.fillMaxWidth()) {
-        Column {
-            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(BepColors.PrimaryFixed),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(post.authorName.take(1).uppercase(), color = BepColors.Primary, fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.width(10.dp))
-                Column {
-                    Text(post.authorName, style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "${post.authorBadge} • ${post.hashtag}".trim(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = BepColors.TextSecondary
-                    )
-                }
-            }
-            RecipeImage(
-                post.imageKey,
-                Modifier
-                    .fillMaxWidth()
-                    .height(220.dp)
-            )
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Text(post.caption, style = MaterialTheme.typography.bodyMedium)
-                if (post.recipeTitle.isNotBlank()) {
-                    Text(
-                        "Công thức: ${post.recipeTitle}",
-                        color = BepColors.Primary,
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier
-                            .padding(top = 6.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onRecipe)
-                            .padding(vertical = 4.dp)
-                    )
-                }
-            }
-            Row(Modifier.padding(start = 4.dp, end = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onLike) {
-                    BepIcon(
-                        if (post.liked) R.drawable.ic_heart_filled else R.drawable.ic_heart_outline,
-                        null,
-                        Modifier.size(20.dp),
-                        tint = if (post.liked) BepColors.Error else BepColors.TextSecondary
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("${post.likesCount} Yêu thích", color = BepColors.TextPrimary)
-                }
-                Spacer(Modifier.weight(1f))
-                com.example.ui.components.SmallIconAction(
-                    R.drawable.ic_bookmark,
-                    if (post.bookmarked) "Bỏ lưu bài" else "Lưu bài",
-                    onBookmark,
-                    tint = if (post.bookmarked) BepColors.Primary else BepColors.TextSecondary
-                )
-            }
         }
     }
 }

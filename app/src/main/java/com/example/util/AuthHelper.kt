@@ -123,8 +123,15 @@ object AuthHelper {
                     onAuthError("Loại thông tin đăng nhập không hợp lệ.")
                 }
             } catch (e: GetCredentialCancellationException) {
-                Log.w(TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-                onAuthCancelled()
+                // Google can report an account reauthentication failure as cancellation.
+                // Surface that failure instead of silently treating it as a dismissed dialog.
+                if (e.message.orEmpty().contains("reauth", ignoreCase = true)) {
+                    Log.w(TAG, "Google account reauthentication failed", e)
+                    onAuthError(activity.getString(R.string.auth_google_reauth_failed))
+                } else {
+                    Log.w(TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+                    onAuthCancelled()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

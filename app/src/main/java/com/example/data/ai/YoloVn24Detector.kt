@@ -80,6 +80,21 @@ class YoloVn24Detector(private val context: Context) {
             "squid" to IngredientMeta("Mực", "250g", "Tươi sống"),
             "water_spinach" to IngredientMeta("Rau muống", "1 bó", "Rau củ")
         )
+
+        /** One ingredient per class, regardless of how many boxes YOLO returns. */
+        internal fun ingredientDrafts(detections: List<Detection>): List<ScannedIngredientDraft> =
+            detections.sortedByDescending { it.confidence }
+                .distinctBy { it.labelKey }
+                .map { detection ->
+                    val meta = LABEL_META[detection.labelKey]
+                        ?: IngredientMeta(detection.labelKey, "1 phần", "Khác")
+                    ScannedIngredientDraft(
+                        name = meta.displayName,
+                        quantity = "Chưa nhập",
+                        category = meta.category,
+                        freshness = "Chưa đánh giá"
+                    )
+                }
     }
 
     private val lock = Any()
@@ -115,26 +130,7 @@ class YoloVn24Detector(private val context: Context) {
 
     fun detectIngredients(bitmap: Bitmap): Result<List<ScannedIngredientDraft>> {
         return try {
-            val detections = detect(bitmap)
-            if (detections.isEmpty()) {
-                Result.success(emptyList())
-            } else {
-                val grouped = detections.groupBy { it.labelKey }
-                    .entries
-                    .sortedByDescending { (_, items) -> items.maxOf { it.confidence } }
-                    .map { (key, items) ->
-                        val meta = LABEL_META[key] ?: IngredientMeta(key, "1 phần", "Khác")
-                        val maxConf = items.maxOf { it.confidence }
-                        val qty = if (items.size > 1) "${items.size} phần" else meta.defaultQuantity
-                        ScannedIngredientDraft(
-                            name = meta.displayName,
-                            quantity = qty,
-                            category = meta.category,
-                            freshness = "YOLO11n (${(maxConf * 100).toInt()}%)"
-                        )
-                    }
-                Result.success(grouped)
-            }
+            Result.success(ingredientDrafts(detect(bitmap)))
         } catch (e: Exception) {
             Result.failure(e)
         }

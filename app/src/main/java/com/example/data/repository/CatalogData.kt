@@ -64,10 +64,10 @@ object CatalogData {
             cookMinutes = 40,
             servings = 4,
             calories = 520,
-            rating = 4.9,
+            rating = 0.0,
             matchPercent = 96,
             imageKey = "thit_kho_tau",
-            authorName = "Chef Minh Anh",
+            authorName = "BếpAI",
             aiTip = "Thắng nước màu với lửa nhỏ cho tới khi chuyển cánh gián rồi mới đổ nước dừa để thịt lên màu bóng đẹp mà không bị đắng.",
             source = "catalog",
             favorite = false,
@@ -96,10 +96,10 @@ object CatalogData {
             cookMinutes = 20,
             servings = 4,
             calories = 290,
-            rating = 4.9,
+            rating = 0.0,
             matchPercent = 92,
             imageKey = "canh_chua",
-            authorName = "Bếp Nhà Phương",
+            authorName = "BếpAI",
             aiTip = "Phi thơm tỏi giã dập và rưới lên mặt nồi canh khi vừa tắt bếp sẽ giúp hương thơm dậy gấp đôi.",
             source = "catalog",
             favorite = true,
@@ -128,10 +128,10 @@ object CatalogData {
             cookMinutes = 8,
             servings = 2,
             calories = 310,
-            rating = 4.8,
+            rating = 0.0,
             matchPercent = 100,
             imageKey = "trung_ca_chua",
-            authorName = "Trợ lý BếpAI",
+            authorName = "BếpAI",
             aiTip = "Đánh trứng cùng 1 muỗng nước lọc hoặc sữa tươi không đường sẽ giúp trứng tơi xốp và không bị khô.",
             source = "catalog",
             favorite = true,
@@ -159,10 +159,10 @@ object CatalogData {
             cookMinutes = 8,
             servings = 3,
             calories = 360,
-            rating = 4.8,
+            rating = 0.0,
             matchPercent = 94,
             imageKey = "thit_xao_ca_rot",
-            authorName = "Chef Thảo Nguyên",
+            authorName = "BếpAI",
             aiTip = "Chần bông cải và cà rốt 40 giây rồi ngâm nước lạnh giúp rau giữ được màu xanh mướt và độ giòn khi xào.",
             source = "catalog",
             favorite = false,
@@ -190,10 +190,10 @@ object CatalogData {
             cookMinutes = 25,
             servings = 4,
             calories = 490,
-            rating = 4.9,
+            rating = 0.0,
             matchPercent = 85,
             imageKey = "banh_xeo_rau_muong",
-            authorName = "Bếp Miền Trung",
+            authorName = "BếpAI",
             aiTip = "Pha bột bánh xèo cùng nửa lon soda hoặc bia lạnh giúp vỏ bánh giòn rụm lâu hơn sau khi chiên.",
             source = "catalog",
             favorite = false,
@@ -221,10 +221,10 @@ object CatalogData {
             cookMinutes = 30,
             servings = 4,
             calories = 430,
-            rating = 5.0,
+            rating = 0.0,
             matchPercent = 88,
             imageKey = "mam_com_ca_kho",
-            authorName = "Bếp Gia Đình",
+            authorName = "BếpAI",
             aiTip = "Lót một lớp gừng hoặc đầu hành dưới đáy nồi đất giúp cá không bị dính cháy khi kho cạn.",
             source = "catalog",
             favorite = false,
@@ -244,97 +244,4 @@ object CatalogData {
         )
     )
 
-    fun starterPantry(uid: String): List<PantryIngredient> = listOf(
-        PantryIngredient(userId = uid, name = "Thịt ba chỉ", quantity = "400g", category = "Tươi sống", freshness = "Tươi mới", pantryItem = false, selected = true),
-        PantryIngredient(userId = uid, name = "Trứng gà ta", quantity = "6 quả", category = "Tươi sống", freshness = "Tươi mới", pantryItem = false, selected = true),
-        PantryIngredient(userId = uid, name = "Cà chua chín", quantity = "4 quả", category = "Rau củ", freshness = "Dùng sớm", pantryItem = false, selected = true),
-        PantryIngredient(userId = uid, name = "Bông cải xanh", quantity = "1 bông", category = "Rau củ", freshness = "Tươi mới", pantryItem = false, selected = true),
-        PantryIngredient(userId = uid, name = "Cà rốt", quantity = "2 củ", category = "Rau củ", freshness = "Tươi mới", pantryItem = false, selected = true),
-        PantryIngredient(userId = uid, name = "Nước mắm", quantity = "Sẵn có", category = "Gia vị", freshness = "Sẵn có", pantryItem = true, selected = true),
-        PantryIngredient(userId = uid, name = "Tỏi & Hành tím", quantity = "Sẵn có", category = "Gia vị", freshness = "Sẵn có", pantryItem = true, selected = true)
-    )
-
-    fun starterCollections(uid: String): List<RecipeCollection> = listOf(
-        RecipeCollection(userId = uid, title = "Bữa cơm 20 phút", subtitle = "Nhanh gọn sau giờ làm", coverKey = "trung_ca_chua", recipeCount = 4),
-        RecipeCollection(userId = uid, title = "Món ngon cuối tuần", subtitle = "Sum họp cả gia đình", coverKey = "thit_kho_tau", recipeCount = 6),
-        RecipeCollection(userId = uid, title = "Healthy ít dầu mỡ", subtitle = "Thanh đạm giữ dáng", coverKey = "thit_xao_ca_rot", recipeCount = 3)
-    )
-
-    fun starterCommunityPosts(uid: String): List<CommunityPost> = listOf(
-        CommunityPost(
-            userId = uid,
-            authorName = "Minh Thư",
-            authorBadge = "Top Cooksnap",
-            caption = "Tối nay thử công thức Trứng bác cà chua từ gợi ý BếpAI, chỉ mất đúng 10 phút mà cả nhà khen nức nở!",
-            hashtag = "#BuaCom20Phut",
-            recipeTitle = "Trứng Bác Cà Chua Hành Lá 10 Phút",
-            recipeId = "catalog_trung_ca_chua",
-            imageKey = "trung_ca_chua",
-            likesCount = 128,
-            commentsCount = 19,
-            liked = true,
-            bookmarked = false
-        ),
-        CommunityPost(
-            userId = uid,
-            authorName = "Hoàng Nam",
-            authorBadge = "Đầu bếp tại gia",
-            caption = "Lần đầu tự thắng nước màu kho nồi thịt kho tàu trứng cút chuẩn màu cánh gián nhờ mẹo BếpAI chỉ.",
-            hashtag = "#ComNhaDamDa",
-            recipeTitle = "Thịt Kho Tàu Trứng Cút Nước Dừa",
-            recipeId = "catalog_thit_kho_tau",
-            imageKey = "thit_kho_tau",
-            likesCount = 246,
-            commentsCount = 34,
-            liked = false,
-            bookmarked = true
-        ),
-        CommunityPost(
-            userId = uid,
-            authorName = "Lan Phương",
-            authorBadge = "Yêu bếp",
-            caption = "Cuối tuần đổi gió với mâm bánh xèo giòn rụm kèm rau muống xào tỏi xanh mướt!",
-            hashtag = "#CuoiTuanVaoBep",
-            recipeTitle = "Bánh Xèo Giòn Rụm & Rau Muống Xào Tỏi",
-            recipeId = "catalog_banh_xeo",
-            imageKey = "banh_xeo_rau_muong",
-            likesCount = 189,
-            commentsCount = 22,
-            liked = false,
-            bookmarked = false
-        )
-    )
-
-    fun starterNotifications(uid: String): List<AppNotification> = listOf(
-        AppNotification(
-            userId = uid,
-            title = "Gợi ý thực đơn tối từ tủ lạnh",
-            body = "Bạn đang có Thịt ba chỉ, Trứng gà và Cà chua — BếpAI đã sẵn sàng 3 công thức nấu nhanh dưới 20 phút.",
-            category = "ai",
-            actionLabel = "Xem gợi ý ngay",
-            targetType = "ai_scan",
-            targetId = "",
-            unread = true
-        ),
-        AppNotification(
-            userId = uid,
-            title = "Thử thách #BuaCom20Phut đang mở!",
-            body = "Chia sẻ thành phẩm Cooksnap bữa tối nhanh dưới 20 phút để nhận huy hiệu Đầu Bếp Tốc Độ.",
-            category = "challenge",
-            actionLabel = "Tham gia ngay",
-            targetType = "community",
-            targetId = "",
-            unread = true
-        ),
-        AppNotification(
-            userId = uid,
-            title = "Minh Thư đã thả tim Cooksnap của bạn",
-            body = "Món Thịt Kho Tàu Trứng Cút của bạn vừa nhận thêm lượt yêu thích mới.",
-            category = "community",
-            actionLabel = "Xem bài viết",
-            targetType = "recipe",
-            targetId = "catalog_thit_kho_tau",
-            unread = false
-        )
-    )
 }
