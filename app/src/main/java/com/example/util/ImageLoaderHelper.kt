@@ -14,7 +14,7 @@ object ImageLoaderHelper {
             "thit_xao_ca_rot" -> R.drawable.img_thit_xao_ca_rot_1795795944304
             "banh_xeo_rau_muong" -> R.drawable.img_banh_xeo_rau_muong
             "mam_com_ca_kho" -> R.drawable.img_mam_com_ca_kho
-            else -> R.drawable.img_mam_com_ca_kho
+            else -> R.drawable.img_recipe_placeholder
         }
     }
 

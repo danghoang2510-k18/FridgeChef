@@ -1,8 +1,12 @@
 package com.example.ui.screens
 
 import android.net.Uri
+import com.example.ui.components.BepSwitch
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.AlertDialog
 import android.speech.tts.TextToSpeech
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -62,6 +66,10 @@ import com.example.data.model.RecipeIngredient
 import com.example.data.model.RecipeStep
 import com.example.data.model.UiState
 import com.example.data.model.UserRecipe
+import com.example.data.model.canManageRecipe
+import com.example.data.model.ratingTarget
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import com.example.ui.components.BepCard
 import com.example.ui.components.BepFilterChip
 import com.example.ui.components.BepIcon
@@ -85,6 +93,12 @@ import kotlin.math.roundToInt
 fun RecipeDetailScreen(nav: AppNavigator) {
     val vm = nav.viewModel
     val selected by vm.selectedRecipe.collectAsStateWithLifecycle()
+    val changingVisibility by vm.changingVisibility.collectAsStateWithLifecycle()
+    val deleting by vm.recipeDeleting.collectAsStateWithLifecycle()
+    var menuOpen by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var showVisibility by remember { mutableStateOf(false) }
+    var publicChoice by remember { mutableStateOf(false) }
     val recipe = selected ?: run {
         EmptyState("Chưa chọn công thức.")
         return
@@ -92,6 +106,28 @@ fun RecipeDetailScreen(nav: AppNavigator) {
     // Servings reset only when a different recipe is opened (not on favourite toggles).
     var servings by rememberSaveable(recipe.id) { mutableIntStateOf(recipe.servings.coerceAtLeast(1)) }
     val ratio = servings / recipe.servings.coerceAtLeast(1).toFloat()
+    val pantryState by vm.pantryState.collectAsStateWithLifecycle()
+    val pantry = (pantryState as? UiState.Success)?.data.orEmpty().filter { it.selected }
+    val available = pantry.map { it.name }
+    val required = recipe.ingredients.distinctBy { com.example.data.model.ingredientLabelKey(it.name) }
+        .filter { it.name.trim().lowercase() !in setOf("nước", "nước lọc") }
+    val matches = required.count { com.example.data.ai.ingredientAvailable(it.name, available) }
+
+    if (showVisibility) AlertDialog(onDismissRequest = { showVisibility = false },
+        title = { Text("Chia sẻ công thức") },
+        text = { Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (publicChoice) "Công khai" else "Riêng tư", Modifier.weight(1f))
+                BepSwitch(publicChoice, { publicChoice = it })
+            }
+        } },
+        confirmButton = { TextButton(onClick = { showVisibility = false; vm.changeRecipeVisibility(recipe, publicChoice) }) { Text("Lưu") } },
+        dismissButton = { TextButton(onClick = { showVisibility = false }) { Text("Hủy") } })
+
+    if (confirmDelete) AlertDialog(onDismissRequest = { if (!deleting) confirmDelete = false },
+        title = { Text("Xóa công thức?") }, text = { Text("Xóa “${recipe.title}” khỏi kho của bạn và danh mục công khai? Không thể khôi phục sau khi xóa.") },
+        confirmButton = { TextButton(enabled = !deleting, onClick = { vm.deleteRecipe(recipe) { confirmDelete = false; nav.popBack() } }) { Text(if (deleting) "Đang xóa…" else "Xóa công thức", color = BepColors.Error) } },
+        dismissButton = { TextButton(enabled = !deleting, onClick = { confirmDelete = false }) { Text("Hủy") } })
 
     Column(
         Modifier
@@ -109,15 +145,25 @@ fun RecipeDetailScreen(nav: AppNavigator) {
                     ) {
                         RoundIconButton(R.drawable.ic_back, "Quay lại", nav::popBack)
                         Spacer(Modifier.weight(1f))
-                        RoundIconButton(
-                            if (recipe.favorite) R.drawable.ic_heart_filled else R.drawable.ic_heart_outline,
-                            if (recipe.favorite) "Bỏ lưu" else "Lưu món",
-                            { vm.toggleFavorite(recipe) },
-                            tint = if (recipe.favorite) BepColors.Error else BepColors.TextPrimary
-                        )
+                        Box {
+                            RoundIconButton(R.drawable.ic_recipe_settings, "Tùy chọn công thức", { menuOpen = true })
+                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false },
+                                tonalElevation = 0.dp, shadowElevation = 0.dp, containerColor = BepColors.Surface) {
+                                if (recipe.canManageRecipe(vm.uid)) {
+                                    DropdownMenuItem(text = { Text("Chỉnh sửa công thức") }, enabled = !deleting && !changingVisibility,
+                                        onClick = { menuOpen = false; nav.openEditRecipe(recipe) })
+                                    DropdownMenuItem(text = { Text(if (recipe.visibility == "public") "Chia sẻ: Công khai" else "Chia sẻ: Riêng tư") }, enabled = !deleting && !changingVisibility,
+                                        onClick = { menuOpen = false; publicChoice = recipe.visibility == "public"; showVisibility = true })
+                                    DropdownMenuItem(text = { Text("Xóa công thức", color = BepColors.Error) }, enabled = !deleting && !changingVisibility,
+                                        onClick = { menuOpen = false; confirmDelete = true })
+                                }
+                                DropdownMenuItem(text = { Text(if (recipe.favorite) "Loại khỏi Đã lưu" else "Lưu vào danh sách") }, enabled = !deleting,
+                                    onClick = { menuOpen = false; vm.toggleFavorite(recipe) })
+                            }
+                        }
                     }
-                    Pill(
-                        "Khớp ${recipe.matchPercent}% tủ lạnh",
+                    if (pantryState is UiState.Success && required.isNotEmpty()) Pill(
+                        "Có $matches/${required.size} loại nguyên liệu",
                         Modifier
                             .align(Alignment.BottomStart)
                             .padding(12.dp),
@@ -132,17 +178,21 @@ fun RecipeDetailScreen(nav: AppNavigator) {
                     Spacer(Modifier.height(4.dp))
                     Text(recipe.title, style = MaterialTheme.typography.headlineSmall)
                     Spacer(Modifier.height(4.dp))
-                    Text("⭐ ${recipe.rating} • Bởi ${recipe.authorName}", color = BepColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                    val authorId = recipe.takeIf { it.source == "user" }?.ratingTarget()?.ownerId?.takeIf { it.isNotBlank() }
+                    Text(if (recipe.source == "catalog") "Công thức biên soạn sẵn • ${recipe.authorName}" else "Bởi ${recipe.authorName}",
+                        color = if (authorId != null) BepColors.Primary else BepColors.TextSecondary, style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.clickable(enabled = authorId != null) { authorId?.let { nav.openAuthor(it, recipe.authorName) } })
+                    RecipeRatingSection(recipe, vm)
                     Spacer(Modifier.height(10.dp))
-                    Text(
-                        recipe.story.ifBlank { "Công thức chuẩn vị Việt Nam được tối ưu bởi BếpAI." },
+                    if (recipe.story.isNotBlank()) Text(
+                        recipe.story,
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Spacer(Modifier.height(14.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SpecTile("Sơ chế", "${recipe.prepMinutes}p", Modifier.weight(1f))
                         SpecTile("Nấu", "${recipe.cookMinutes}p", Modifier.weight(1f))
-                        SpecTile("Kcal", "${recipe.calories}", Modifier.weight(1f))
+                        if (recipe.calories > 0) SpecTile("Kcal (ước tính)", "${recipe.calories}", Modifier.weight(1f))
                         SpecTile("Độ khó", recipe.difficulty, Modifier.weight(1f))
                     }
                     if (recipe.aiTip.isNotBlank()) {
@@ -159,7 +209,7 @@ fun RecipeDetailScreen(nav: AppNavigator) {
                         RoundIconButton(R.drawable.ic_add, "Thêm khẩu phần", { if (servings < 20) servings++ }, size = 32.dp)
                     }
                     Spacer(Modifier.height(8.dp))
-                    recipe.ingredients.forEach { ing -> IngredientRow(ing, ratio) }
+                    recipe.ingredients.forEach { ing -> IngredientRow(ing.copy(owned = com.example.data.ai.ingredientAvailable(ing.name, available)), ratio) }
                     Spacer(Modifier.height(8.dp))
                     SecondaryButton(
                         stringResource(R.string.detail_add_shopping),
@@ -174,7 +224,7 @@ fun RecipeDetailScreen(nav: AppNavigator) {
                 }
             }
         }
-        Surface(shadowElevation = 8.dp, color = Color.White) {
+        Surface(shadowElevation = 0.dp, color = Color.White) {
             PrimaryButton(
                 stringResource(R.string.detail_start_cooking),
                 onClick = nav::openLiveCooking,
@@ -243,13 +293,14 @@ private fun StepCard(step: RecipeStep) {
                 Spacer(Modifier.width(8.dp))
                 Text(step.title.ifBlank { "Thực hiện" }, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 Text(
-                    "${(step.durationSeconds / 60).coerceAtLeast(1)}p • ${step.heatLevel}",
+                    stepDurationLabel(step.durationSeconds),
                     color = BepColors.TextSecondary,
                     style = MaterialTheme.typography.labelSmall
                 )
             }
             Spacer(Modifier.height(6.dp))
             Text(step.instruction, style = MaterialTheme.typography.bodyMedium)
+            if (step.tip.isNotBlank()) TipBox("Mẹo: ${step.tip}")
         }
     }
 }
@@ -266,42 +317,48 @@ private fun scaleAmount(raw: String, ratio: Float): String {
 
 // ---------------------------------------------------------------- Live cooking
 
-private val fallbackSteps = listOf(
-    RecipeStep(1, "Sơ chế nguyên liệu", "Chuẩn bị đầy đủ nguyên liệu đã chọn.", 180, "Không bật lửa", "Cắt thái đều tay để chín đồng đều."),
-    RecipeStep(2, "Chế biến chính", "Thực hiện nấu theo hướng dẫn và nêm nếm vừa ăn.", 300, "Lửa vừa", "Giữ lửa ổn định.")
-)
-
 @Composable
 fun LiveCookingScreen(nav: AppNavigator) {
     val vm = nav.viewModel
     val context = LocalContext.current
     val view = LocalView.current
     // Snapshot of the recipe when the screen opens, as in the old fragment.
-    val recipe = remember { vm.selectedRecipe.value }
-    val steps = remember(recipe) { recipe?.steps.orEmpty().ifEmpty { fallbackSteps } }
-
-    var stepIndex by rememberSaveable { mutableIntStateOf(0) }
-    var keepScreenOn by rememberSaveable { mutableStateOf(true) }
-    val step = steps[stepIndex]
-
-    // Timer state, reset whenever the step changes.
-    var totalSeconds by remember(stepIndex) { mutableIntStateOf(step.durationSeconds.coerceAtLeast(30)) }
-    var remaining by remember(stepIndex) { mutableIntStateOf(totalSeconds) }
-    var running by remember(stepIndex) { mutableStateOf(false) }
-    var finishedOnce by remember(stepIndex) { mutableStateOf(false) }
-
-    LaunchedEffect(running, stepIndex) {
-        while (running && remaining > 0) {
-            delay(1000L)
-            remaining--
+    val recipe = remember { vm.selectedRecipe.value } ?: run { EmptyState("Chưa chọn công thức."); return }
+    val steps = remember(recipe) { recipe.steps }
+    if (steps.isEmpty()) {
+        Column(Modifier.fillMaxSize()) {
+            BepTopBar(recipe?.title ?: "Hướng dẫn nấu", nav::popBack)
+            Text("Công thức chưa có bước nấu chi tiết.", Modifier.padding(ScreenPadding))
         }
-        if (running && remaining <= 0) {
-            running = false
-            finishedOnce = true
-            nav.showMessage("Hết giờ bước ${stepIndex + 1}!")
-        }
+        return
     }
 
+    var stepIndex by rememberSaveable { mutableIntStateOf(0) }
+    val step = steps[stepIndex]
+
+    val timer = remember(vm.uid, recipe.id, stepIndex) { com.example.util.CookingTimer(context.applicationContext,
+        com.example.util.CookingTimer.key(vm.uid, recipe.id, stepIndex), "${recipe.title} — Bước ${stepIndex + 1}: ${step.title}") }
+    var clock by remember(timer) { mutableStateOf(timer.read(step.durationSeconds.coerceAtLeast(0))) }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    val totalSeconds = clock.total
+    val remaining = clock.remaining(now)
+    val running = clock.deadline > now
+    val finishedOnce = clock.finished || (clock.deadline > 0 && remaining == 0)
+    LaunchedEffect(timer) {
+        while (true) { now = System.currentTimeMillis(); clock = timer.read(step.durationSeconds.coerceAtLeast(0)); delay(500) }
+    }
+    var exactPermission by remember { mutableStateOf(timer.exactAllowed()) }
+    val timerLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(timerLifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) exactPermission = timer.exactAllowed()
+        }
+        timerLifecycle.lifecycle.addObserver(observer)
+        onDispose { timerLifecycle.lifecycle.removeObserver(observer) }
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) nav.showMessage("Chưa được phép hiển thị thông báo hết giờ. Bạn có thể bật trong cài đặt ứng dụng.")
+    }
     // Text-to-speech, Vietnamese when available.
     val ttsHolder = remember { arrayOfNulls<TextToSpeech>(1) }
     var ttsReady by remember { mutableStateOf(false) }
@@ -323,9 +380,10 @@ fun LiveCookingScreen(nav: AppNavigator) {
         }
     }
 
-    DisposableEffect(keepScreenOn) {
-        view.keepScreenOn = keepScreenOn
-        onDispose { view.keepScreenOn = false }
+    DisposableEffect(view) {
+        val previous = view.keepScreenOn
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = previous }
     }
 
     fun speak() {
@@ -335,24 +393,14 @@ fun LiveCookingScreen(nav: AppNavigator) {
         else nav.showMessage("Đang đọc: ${step.title}")
     }
 
-    fun addSeconds(delta: Int) {
-        remaining += delta
-        totalSeconds = maxOf(totalSeconds, remaining)
-    }
+    fun addSeconds(delta: Int) { clock = timer.add(clock, delta); now = System.currentTimeMillis() }
 
     Column(
         Modifier
             .fillMaxSize()
             .background(BepColors.Background)
     ) {
-        BepTopBar(recipe?.title ?: stringResource(R.string.live_title), nav::popBack) {
-            Pill(
-                if (keepScreenOn) "Đang sáng" else "Sáng màn hình",
-                Modifier.clickable { keepScreenOn = !keepScreenOn },
-                container = if (keepScreenOn) BepColors.SecondaryLight else BepColors.SurfaceContainer,
-                content = if (keepScreenOn) BepColors.Secondary else BepColors.TextSecondary
-            )
-        }
+        BepTopBar(recipe?.title ?: stringResource(R.string.live_title), nav::popBack)
         Column(
             Modifier
                 .weight(1f)
@@ -361,7 +409,6 @@ fun LiveCookingScreen(nav: AppNavigator) {
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Bước ${stepIndex + 1} / ${steps.size}", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Pill(step.heatLevel.ifBlank { "Lửa vừa" }, icon = R.drawable.ic_flame)
             }
             Spacer(Modifier.height(8.dp))
             LinearProgressIndicator(
@@ -387,14 +434,14 @@ fun LiveCookingScreen(nav: AppNavigator) {
             Text(step.instruction, style = MaterialTheme.typography.bodyLarge)
             if (step.tip.isNotBlank()) {
                 Spacer(Modifier.height(10.dp))
-                TipBox("Mẹo BếpAI: ${step.tip}")
+                TipBox("Mẹo: ${step.tip}")
             }
             Spacer(Modifier.height(10.dp))
             SecondaryButton(stringResource(R.string.live_read_step), ::speak, icon = R.drawable.ic_volume_up)
 
             // Timer card
             Spacer(Modifier.height(16.dp))
-            BepCard(color = BepColors.BackgroundWarm, modifier = Modifier.fillMaxWidth()) {
+            if (totalSeconds > 0) BepCard(color = BepColors.BackgroundWarm, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(
@@ -420,22 +467,28 @@ fun LiveCookingScreen(nav: AppNavigator) {
                                 else -> "Bắt đầu"
                             },
                             onClick = {
-                                if (!running && remaining <= 0) {
-                                    remaining = totalSeconds
-                                    finishedOnce = false
-                                }
-                                running = !running
+                                if (android.os.Build.VERSION.SDK_INT >= 33 && !com.example.util.AppNotifications.allowed(context)) permissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                clock = timer.toggle(clock)
+                                now = System.currentTimeMillis()
                             },
                             icon = if (running) R.drawable.ic_pause else R.drawable.ic_play
                         )
                         SecondaryButton("+30s", { addSeconds(30) })
                         SecondaryButton("+1p", { addSeconds(60) })
                     }
+                    TextButton(onClick = { timer.cancel(); clock = timer.save(com.example.util.CookingClock(totalSeconds, totalSeconds)); now = System.currentTimeMillis() }) { Text("Đặt lại") }
+                    if (!exactPermission && android.os.Build.VERSION.SDK_INT >= 31) {
+                        TextButton(onClick = {
+                            context.startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                android.net.Uri.parse("package:${context.packageName}")))
+                        }) { Text("Cho phép hẹn giờ chính xác") }
+                    }
+
                 }
             }
             Spacer(Modifier.height(16.dp))
         }
-        Surface(shadowElevation = 8.dp, color = Color.White) {
+        Surface(shadowElevation = 0.dp, color = Color.White) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -472,34 +525,51 @@ fun LiveCookingScreen(nav: AppNavigator) {
 @Composable
 fun CreateRecipeScreen(nav: AppNavigator) {
     val vm = nav.viewModel
+    val editingRecipe by vm.editingRecipe.collectAsStateWithLifecycle()
+    val edit = editingRecipe
+    val editId by rememberSaveable { mutableStateOf(edit?.id) }
+    if (editId != null && edit == null) {
+        Column { BepTopBar("Chỉnh sửa công thức", nav::popBack); Text("Phiên chỉnh sửa đã kết thúc. Hãy mở lại công thức.", Modifier.padding(ScreenPadding)) }
+        return
+    }
     val autofillState by vm.aiAutofillState.collectAsStateWithLifecycle()
     val profileState by vm.profileState.collectAsStateWithLifecycle()
 
-    var title by rememberSaveable { mutableStateOf("") }
-    var story by rememberSaveable { mutableStateOf("") }
-    var prep by rememberSaveable { mutableStateOf("10") }
-    var cook by rememberSaveable { mutableStateOf("20") }
-    var servings by rememberSaveable { mutableStateOf("2") }
-    var difficulty by rememberSaveable { mutableStateOf("Dễ") }
-    var ingredientsText by rememberSaveable { mutableStateOf("") }
-    var stepsText by rememberSaveable { mutableStateOf("") }
-    var tip by rememberSaveable { mutableStateOf("") }
+    var title by rememberSaveable { mutableStateOf(edit?.title.orEmpty()) }
+    var publicRecipe by rememberSaveable { mutableStateOf(edit?.visibility == "public") }
+    var story by rememberSaveable { mutableStateOf(edit?.story.orEmpty()) }
+    var prep by rememberSaveable { mutableStateOf((edit?.prepMinutes ?: 10).toString()) }
+    var cook by rememberSaveable { mutableStateOf((edit?.cookMinutes ?: 20).toString()) }
+    var servings by rememberSaveable { mutableStateOf((edit?.servings ?: 2).toString()) }
+    var difficulty by rememberSaveable { mutableStateOf(edit?.difficulty ?: "Dễ") }
+    var ingredientRows by rememberSaveable(stateSaver = IngredientRowsSaver) { mutableStateOf(edit?.ingredients?.map { IngredientEditorRow(name = it.name, amount = it.amount, unit = it.unit) }?.ifEmpty { listOf(IngredientEditorRow()) } ?: listOf(IngredientEditorRow())) }
+    var stepRows by rememberSaveable(stateSaver = StepRowsSaver) { mutableStateOf(edit?.steps?.map { StepEditorRow(title = it.title, instruction = it.instruction, durationSeconds = it.durationSeconds.toString(), heatLevel = it.heatLevel, tip = it.tip) }?.ifEmpty { listOf(StepEditorRow()) } ?: listOf(StepEditorRow())) }
+    var tip by rememberSaveable { mutableStateOf(edit?.aiTip.orEmpty()) }
     var coverUri by rememberSaveable { mutableStateOf<String?>(null) }
-    var publishing by remember { mutableStateOf(false) }
+    val publishState by vm.recipePublishState.collectAsStateWithLifecycle()
+    val publishing = publishState is UiState.Loading
+    var appliedAutofill by rememberSaveable { mutableStateOf<String?>(null) }
+    BackHandler(enabled = publishing) { }
 
-    LaunchedEffect(Unit) { vm.resetAutofillState() }
+    LaunchedEffect(Unit) { vm.resetAutofillState(); vm.resetPublishStates() }
 
     // Fill the form once when the AI draft arrives.
     LaunchedEffect(autofillState) {
         val draft = (autofillState as? UiState.Success)?.data ?: return@LaunchedEffect
+        val signature = draft.toString()
+        if (signature == appliedAutofill) return@LaunchedEffect
+        appliedAutofill = signature
         story = draft.story
         prep = draft.prepMinutes.toString()
         cook = draft.cookMinutes.toString()
         servings = draft.servings.toString()
         tip = draft.aiTip
         difficulty = draft.normalizedDifficulty()
-        ingredientsText = draft.ingredients.joinToString("\n") { "${it.name} - ${it.amount} ${it.unit}".trim() }
-        stepsText = draft.steps.joinToString("\n") { "${it.stepNumber}. ${it.instruction}" }
+        ingredientRows = draft.ingredients.map { IngredientEditorRow(name = it.name, amount = it.amount, unit = it.unit) }
+            .ifEmpty { listOf(IngredientEditorRow()) }
+        stepRows = draft.steps.map { StepEditorRow(title = it.title, instruction = it.instruction,
+            durationSeconds = it.durationSeconds.toString(), heatLevel = it.heatLevel, tip = it.tip) }
+            .ifEmpty { listOf(StepEditorRow()) }
     }
 
     val coverPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
@@ -513,48 +583,41 @@ fun CreateRecipeScreen(nav: AppNavigator) {
             nav.showMessage("Vui lòng nhập tên món ăn.")
             return
         }
-        val ingredients = ingredientsText.lines().map { it.trim() }.filter { it.isNotEmpty() }.map { line ->
-            val parts = line.split("-", limit = 2)
-            RecipeIngredient(
-                name = parts[0].trim(),
-                amount = parts.getOrNull(1)?.trim().orEmpty().ifBlank { "1" },
-                unit = "",
-                owned = true
-            )
-        }
-        val steps = stepsText.lines().map { it.trim() }.filter { it.isNotEmpty() }.mapIndexed { idx, line ->
-            RecipeStep(
-                stepNumber = idx + 1,
-                title = "Bước ${idx + 1}",
-                instruction = line.removePrefix("${idx + 1}.").trim(),
-                durationSeconds = 180,
-                heatLevel = "Lửa vừa"
-            )
+        val ingredients: List<RecipeIngredient>
+        val steps: List<RecipeStep>
+        try {
+            ingredients = recipeIngredients(ingredientRows)
+            steps = recipeSteps(stepRows)
+        } catch (e: IllegalArgumentException) {
+            nav.showMessage(e.message ?: "Vui lòng kiểm tra nguyên liệu và các bước nấu.")
+            return
         }
         val recipe = UserRecipe(
+            id = edit?.id.orEmpty(),
+            userId = edit?.userId.orEmpty(),
             title = cleanTitle,
             story = story.trim(),
-            category = "Món mặn",
+            category = edit?.category ?: "Món mặn",
             difficulty = difficulty,
-            prepMinutes = prep.toIntOrNull()?.coerceIn(1, 300) ?: 10,
-            cookMinutes = cook.toIntOrNull()?.coerceIn(1, 300) ?: 20,
-            servings = servings.toIntOrNull()?.coerceIn(1, 20) ?: 2,
-            calories = 420,
-            rating = 5.0,
-            matchPercent = 100,
-            // Keep a compact catalog key in Firestore; the picked image is only previewed (same as before).
-            imageKey = "banh_xeo_rau_muong",
-            authorName = (profileState as? UiState.Success)?.data?.displayName ?: "Tôi",
+            prepMinutes = prep.toIntOrNull()?.coerceIn(0, 600) ?: 10,
+            cookMinutes = cook.toIntOrNull()?.coerceIn(0, 600) ?: 20,
+            servings = servings.toIntOrNull()?.coerceIn(1, 30) ?: 2,
+            calories = edit?.calories ?: 0,
+            rating = 0.0,
+            matchPercent = 0,
+            imageKey = edit?.imageKey ?: "illustration",
+            authorName = edit?.authorName ?: (profileState as? UiState.Success)?.data?.displayName ?: "Tôi",
             aiTip = tip.trim(),
             source = "user",
-            favorite = true,
-            ingredients = ingredients.ifEmpty { listOf(RecipeIngredient("Nguyên liệu chính", "1", "phần", true)) },
-            steps = steps.ifEmpty { listOf(RecipeStep(1, "Chế biến", "Chế biến theo khẩu vị gia đình.", 300, "Lửa vừa")) },
-            tags = listOf("Tự nấu", "Cơm nhà")
+            visibility = if (publicRecipe) "public" else "private",
+            favorite = edit?.favorite ?: true,
+            collectionId = edit?.collectionId.orEmpty(),
+            ingredients = ingredients,
+            steps = steps,
+            tags = edit?.tags ?: listOf("Tự nấu", "Cơm nhà")
         )
-        publishing = true
-        vm.publishRecipe(recipe) {
-            vm.selectRecipe(recipe)
+        vm.publishRecipe(recipe, coverUri) { savedRecipe ->
+            vm.selectRecipe(savedRecipe)
             nav.popBack()
         }
     }
@@ -565,7 +628,13 @@ fun CreateRecipeScreen(nav: AppNavigator) {
             .background(BepColors.Background)
             .imePadding()
     ) {
-        BepTopBar(stringResource(R.string.create_title), nav::popBack)
+        BepTopBar(if (edit == null) stringResource(R.string.create_title) else "Chỉnh sửa công thức", { if (!publishing) nav.popBack() })
+        Row(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(if (publicRecipe) "Công khai" else "Riêng tư", style = MaterialTheme.typography.titleSmall)
+            }
+            BepSwitch(publicRecipe, { publicRecipe = it }, enabled = !publishing)
+        }
         Column(
             Modifier
                 .weight(1f)
@@ -580,10 +649,12 @@ fun CreateRecipeScreen(nav: AppNavigator) {
                     .height(180.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(BepColors.BackgroundWarm)
-                    .clickable { coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    .clickable(enabled = !publishing) { coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 contentAlignment = Alignment.Center
             ) {
-                if (coverUri != null) {
+                if (coverUri == null && edit != null) {
+                    RecipeImage(edit.imageKey, Modifier.fillMaxSize(), "Ảnh bìa hiện tại")
+                } else if (coverUri != null) {
                     AsyncImage(coverUri, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 } else {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -593,26 +664,15 @@ fun CreateRecipeScreen(nav: AppNavigator) {
                 }
             }
 
-            FormField(title, { title = it }, "Tên món ăn *")
-            // AI autofill banner
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Brush.linearGradient(listOf(BepColors.PrimaryFixed, BepColors.BackgroundWarm)))
-                    .padding(14.dp)
-            ) {
-                Text("Nhập tên món rồi để BếpAI điền sẵn nguyên liệu & các bước nấu.", style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.height(8.dp))
-                PrimaryButton(
-                    stringResource(R.string.create_ai_autofill),
-                    onClick = { vm.autofillRecipeFromTitle(title.trim()) },
-                    loading = autofilling,
-                    icon = R.drawable.ic_sparkle,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            FormField(story, { story = it }, "Câu chuyện / giới thiệu món", singleLine = false)
+            FormField(title, { title = it.take(120) }, "Tên món ăn *")
+            PrimaryButton(
+                stringResource(R.string.create_ai_autofill),
+                onClick = { vm.autofillRecipeFromTitle(title.trim()) },
+                loading = autofilling,
+                icon = R.drawable.ic_sparkle,
+                modifier = Modifier.fillMaxWidth()
+            )
+            FormField(story, { story = it.take(500) }, "Câu chuyện / giới thiệu món", singleLine = false)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FormField(prep, { prep = it.filter(Char::isDigit) }, "Sơ chế (phút)", Modifier.weight(1f), numeric = true)
                 FormField(cook, { cook = it.filter(Char::isDigit) }, "Nấu (phút)", Modifier.weight(1f), numeric = true)
@@ -624,14 +684,17 @@ fun CreateRecipeScreen(nav: AppNavigator) {
                     BepFilterChip(d, difficulty == d, { difficulty = d })
                 }
             }
-            FormField(ingredientsText, { ingredientsText = it }, "Nguyên liệu (mỗi dòng: Tên - Định lượng)", singleLine = false, minLines = 4)
-            FormField(stepsText, { stepsText = it }, "Các bước (mỗi dòng một bước)", singleLine = false, minLines = 4)
-            FormField(tip, { tip = it }, "Mẹo nhỏ của bạn", singleLine = false)
+            IngredientRowsEditor(ingredientRows) { ingredientRows = it }
+            StepRowsEditor(stepRows) { stepRows = it }
+            FormField(tip, { tip = it.take(500) }, "Mẹo nhỏ của bạn", singleLine = false)
+            if (publishState is UiState.Error) {
+                Text((publishState as UiState.Error).message, color = BepColors.Error, style = MaterialTheme.typography.bodySmall)
+            }
             Spacer(Modifier.height(8.dp))
         }
-        Surface(shadowElevation = 8.dp, color = Color.White) {
+        Surface(shadowElevation = 0.dp, color = Color.White) {
             PrimaryButton(
-                stringResource(R.string.create_publish),
+                if (edit == null) stringResource(R.string.create_publish) else "Lưu thay đổi",
                 onClick = ::publish,
                 loading = publishing,
                 modifier = Modifier
