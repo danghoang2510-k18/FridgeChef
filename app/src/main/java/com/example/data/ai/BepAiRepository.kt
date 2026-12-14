@@ -47,63 +47,14 @@ class BepAiRepository {
         )
     )
 
-    private val suggestionsSchema = Schema.obj(
-        properties = mapOf(
-            "recipes" to Schema.array(
-                items = Schema.obj(
-                    properties = mapOf(
-                        "title" to Schema.string(description = "Tên món ăn Việt Nam hấp dẫn"),
-                        "story" to Schema.string(description = "Mô tả ngắn 1-2 câu"),
-                        "category" to Schema.string(description = "Món mặn, Canh & Lẩu, Món xào, Bữa sáng, hoặc Ăn vặt"),
-                        "difficulty" to Schema.enumeration(
-                            values = listOf("Dễ", "Trung bình", "Khó")
-                        ),
-                        "prepMinutes" to Schema.integer(),
-                        "cookMinutes" to Schema.integer(),
-                        "servings" to Schema.integer(),
-                        "calories" to Schema.integer(),
-                        "matchPercent" to Schema.integer(description = "Phần trăm khớp nguyên liệu 60-100"),
-                        "imageKey" to Schema.enumeration(
-                            values = listOf(
-                                "thit_kho_tau",
-                                "canh_chua",
-                                "trung_ca_chua",
-                                "thit_xao_ca_rot",
-                                "banh_xeo_rau_muong",
-                                "mam_com_ca_kho"
-                            )
-                        ),
-                        "savingsLabel" to Schema.string(description = "Ví dụ: Tiết kiệm 45.000đ"),
-                        "missingIngredientsText" to Schema.string(description = "Ví dụ: Đủ 100% nguyên liệu hoặc Thiếu: Hành lá"),
-                        "substitutionTip" to Schema.string(description = "Mẹo thay thế nguyên liệu thông minh"),
-                        "aiTip" to Schema.string(description = "Bí quyết đầu bếp BếpAI"),
-                        "ingredients" to Schema.array(
-                            items = Schema.obj(
-                                properties = mapOf(
-                                    "name" to Schema.string(),
-                                    "amount" to Schema.string(),
-                                    "unit" to Schema.string(),
-                                    "owned" to Schema.boolean()
-                                )
-                            )
-                        ),
-                        "steps" to Schema.array(
-                            items = Schema.obj(
-                                properties = mapOf(
-                                    "stepNumber" to Schema.integer(),
-                                    "title" to Schema.string(),
-                                    "instruction" to Schema.string(),
-                                    "durationSeconds" to Schema.integer(),
-                                    "heatLevel" to Schema.string(),
-                                    "tip" to Schema.string()
-                                )
-                            )
-                        )
-                    )
-                )
-            )
-        )
-    )
+    // Small previews only. Full instructions are requested after the user chooses a dish.
+    private val suggestionsSchema = Schema.obj(properties = mapOf(
+        "recipes" to Schema.array(items = Schema.obj(properties = mapOf(
+            "title" to Schema.string(), "story" to Schema.string(),
+            "totalMinutes" to Schema.integer(),
+            "ingredients" to Schema.array(items = Schema.string())
+        )))
+    ))
 
     private val autofillSchema = Schema.obj(
         properties = mapOf(
@@ -195,9 +146,9 @@ class BepAiRepository {
                 val obj = arr.getJSONObject(idx)
                 ScannedIngredientDraft(
                     name = obj.optString("name").ifBlank { "Nguyên liệu" },
-                    quantity = obj.optString("quantity").ifBlank { "Vừa đủ" },
+                    quantity = "Chưa nhập",
                     category = obj.optString("category").ifBlank { "Tươi sống" },
-                    freshness = obj.optString("freshness").ifBlank { "Tươi mới" }
+                    freshness = "Chưa đánh giá"
                 )
             }
             if (list.isEmpty()) {
@@ -227,12 +178,14 @@ class BepAiRepository {
                 appendLine("Nguyên liệu chính hiện có: ${ingredients.joinToString(", ")}.")
                 if (pantrySpices.isNotEmpty()) {
                     appendLine("Gia vị sẵn có: ${pantrySpices.joinToString(", ")}.")
+                } else {
+                    appendLine("Người dùng chưa xác nhận có gia vị nào. Không mặc định có sẵn dầu ăn, muối, nước mắm hay các gia vị khác; ghi chúng vào nguyên liệu thiếu nếu cần.")
                 }
                 if (tasteFilter.isNotBlank()) {
                     appendLine("Ưu tiên phong cách nấu: $tasteFilter.")
                 }
                 appendLine("Hãy đề xuất đúng 3 món ăn Việt Nam ngon, thực tế, tận dụng tối đa nguyên liệu trên.")
-                appendLine("Mỗi món cần có đầy đủ bước nấu chi tiết, thời gian giây cho từng bước, mẹo nấu và gợi ý thay thế nếu thiếu đồ.")
+                appendLine("Chỉ trả tên món, mô tả tối đa 1 câu, tổng thời gian nấu ước tính, danh sách tên nguyên liệu. Không viết bước nấu, định lượng, mẹo hay hướng dẫn chi tiết.")
             }
 
             val response = withTimeout(TIMEOUT_MS) {
@@ -241,58 +194,26 @@ class BepAiRepository {
             val raw = response.text ?: throw IllegalStateException("Mô hình AI trả về dữ liệu trống.")
             val root = JSONObject(raw)
             val arr = root.optJSONArray("recipes") ?: JSONArray()
-            val suggestions = (0 until arr.length()).map { idx ->
+            val suggestions = (0 until minOf(arr.length(), 3)).map { idx ->
                 val obj = arr.getJSONObject(idx)
-                val ingArr = obj.optJSONArray("ingredients") ?: JSONArray()
-                val recipeIngredients = (0 until ingArr.length()).map { i ->
-                    val item = ingArr.getJSONObject(i)
-                    RecipeIngredient(
-                        name = item.optString("name"),
-                        amount = item.optString("amount", "1"),
-                        unit = item.optString("unit", "phần"),
-                        owned = item.optBoolean("owned", true)
-                    )
-                }
-                val stepArr = obj.optJSONArray("steps") ?: JSONArray()
-                val recipeSteps = (0 until stepArr.length()).mapIndexed { sIdx, _ ->
-                    val s = stepArr.getJSONObject(sIdx)
-                    RecipeStep(
-                        stepNumber = s.optInt("stepNumber", sIdx + 1).coerceAtLeast(1),
-                        title = s.optString("title", "Bước ${sIdx + 1}"),
-                        instruction = s.optString("instruction"),
-                        durationSeconds = s.optInt("durationSeconds", 180).coerceIn(30, 3600),
-                        heatLevel = s.optString("heatLevel", "Lửa vừa"),
-                        tip = s.optString("tip")
-                    )
-                }
-                val recipe = UserRecipe(
-                    id = "ai_${System.currentTimeMillis()}_$idx",
-                    title = obj.optString("title", "Món ngon BếpAI"),
-                    story = obj.optString("story"),
-                    category = obj.optString("category", "Món mặn"),
-                    difficulty = obj.optString("difficulty", "Dễ"),
-                    prepMinutes = obj.optInt("prepMinutes", 10).coerceIn(1, 120),
-                    cookMinutes = obj.optInt("cookMinutes", 20).coerceIn(1, 240),
-                    servings = obj.optInt("servings", 2).coerceIn(1, 12),
-                    calories = obj.optInt("calories", 380).coerceIn(50, 2500),
-                    rating = 4.9,
-                    matchPercent = obj.optInt("matchPercent", 90).coerceIn(50, 100),
-                    imageKey = obj.optString("imageKey", "mam_com_ca_kho"),
-                    authorName = "Trợ lý BếpAI",
-                    aiTip = obj.optString("aiTip"),
-                    source = "ai",
-                    favorite = false,
-                    ingredients = recipeIngredients,
-                    steps = recipeSteps,
-                    tags = listOf("Gợi ý AI", tasteFilter.ifBlank { "Cơm nhà" })
-                )
+                val names = obj.optJSONArray("ingredients") ?: JSONArray()
+                val title = obj.optString("title").trim()
+                require(title.isNotEmpty()) { "AI chưa trả tên món hợp lệ." }
                 AiDishSuggestion(
-                    recipe = recipe,
-                    savingsLabel = obj.optString("savingsLabel", "Tận dụng tủ lạnh"),
-                    missingIngredientsText = obj.optString("missingIngredientsText", "Đủ nguyên liệu cơ bản"),
-                    substitutionTip = obj.optString("substitutionTip")
+                    recipe = UserRecipe(
+                        id = "ai_${System.currentTimeMillis()}_$idx", title = title,
+                        story = obj.optString("story"), prepMinutes = 0,
+                        cookMinutes = obj.optInt("totalMinutes", 20).coerceIn(1, 240),
+                        calories = 0, rating = 0.0, matchPercent = 0,
+                        imageKey = "illustration",
+                        authorName = "Trợ lý BếpAI", source = "ai", favorite = false,
+                        ingredients = (0 until names.length()).map { RecipeIngredient(name = names.getString(it)) },
+                        steps = emptyList(), tags = listOf("Gợi ý AI", tasteFilter)
+                    ), savingsLabel = "Ý tưởng mới", missingIngredientsText = "",
+                    substitutionTip = "", needsDetails = true
                 )
             }
+            require(suggestions.isNotEmpty()) { "AI chưa tìm được món phù hợp. Vui lòng thử lại." }
             Result.success(suggestions)
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Recipe suggestion timed out", e)
@@ -305,10 +226,10 @@ class BepAiRepository {
         }
     }
 
-    suspend fun autofillRecipeDraft(dishTitle: String): Result<UserRecipe> {
+    suspend fun autofillRecipeDraft(dishTitle: String, requirements: String = ""): Result<UserRecipe> {
         return try {
             val prompt = "Hãy soạn công thức nấu món '$dishTitle' chuẩn vị Việt Nam bằng tiếng Việt, " +
-                "đầy đủ nguyên liệu định lượng rõ ràng, các bước nấu chi tiết kèm thời gian (giây) và mẹo đầu bếp."
+                "đầy đủ nguyên liệu định lượng rõ ràng, các bước nấu chi tiết kèm thời gian (giây) và mẹo đầu bếp. " + requirements
             val response = withTimeout(TIMEOUT_MS) {
                 autofillModel.generateContent(prompt)
             }
@@ -331,7 +252,7 @@ class BepAiRepository {
                     stepNumber = s.optInt("stepNumber", sIdx + 1).coerceAtLeast(1),
                     title = s.optString("title", "Bước ${sIdx + 1}"),
                     instruction = s.optString("instruction"),
-                    durationSeconds = s.optInt("durationSeconds", 180).coerceIn(30, 3600),
+                    durationSeconds = s.optInt("durationSeconds", 0).coerceIn(0, 14400),
                     heatLevel = s.optString("heatLevel", "Lửa vừa"),
                     tip = s.optString("tip")
                 )
@@ -345,7 +266,7 @@ class BepAiRepository {
                     prepMinutes = obj.optInt("prepMinutes", 10).coerceIn(1, 180),
                     cookMinutes = obj.optInt("cookMinutes", 20).coerceIn(1, 240),
                     servings = obj.optInt("servings", 2).coerceIn(1, 12),
-                    calories = obj.optInt("calories", 420).coerceIn(50, 2500),
+                    calories = obj.optInt("calories", 0).coerceIn(0, 2500),
                     aiTip = obj.optString("aiTip"),
                     source = "user",
                     ingredients = ingredients,

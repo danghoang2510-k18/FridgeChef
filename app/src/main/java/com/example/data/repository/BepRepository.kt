@@ -9,6 +9,8 @@ import com.example.data.model.RecipeCollection
 import com.example.data.model.ShoppingItem
 import com.example.data.model.UserProfile
 import com.example.data.model.UserRecipe
+import com.example.data.model.*
+import com.example.data.model.ingredientLabelKey
 import com.example.util.OperationType
 import com.example.util.handleFirestoreError
 import com.google.firebase.Firebase
@@ -18,6 +20,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -47,6 +50,130 @@ class BepRepository(private val db: FirebaseFirestore) {
 
     /** Shared feed: every signed-in user reads the same root collection. */
     private fun communityPosts() = db.collection(COMMUNITY_POSTS)
+
+    fun observePublicRecipes(): Flow<List<UserRecipe>> = db.collection("public_recipes")
+        .orderBy("updatedAt", Query.Direction.DESCENDING).snapshots().map { it.toObjects(UserRecipe::class.java) }
+
+    private fun publicRecipeRef(uid: String, recipeId: String) = db.collection("public_recipes").document("${uid}_$recipeId")
+
+    private fun publicRecipeMap(recipe: UserRecipe, uid: String, recipeId: String): Map<String, Any> =
+        recipe.copy(visibility = "public", favorite = false, collectionId = "", originalRecipeId = "").toCreateMap(uid) + ("originalRecipeId" to recipeId)
+
+    fun observeRecipeRating(target: RecipeRatingTarget): Flow<RecipeRatingSummary> {
+        val uid = requireUserId()
+        val stats = db.collection("recipe_ratings").document(target.key)
+        return combine(stats.snapshots(), stats.collection("ratings").document(uid).snapshots()) { total, mine ->
+            RecipeRatingSummary(total.getLong("sum") ?: 0L, total.getLong("count") ?: 0L, mine.getLong("stars")?.toInt() ?: 0)
+        }
+    }
+
+    suspend fun rateRecipe(target: RecipeRatingTarget, stars: Int): Result<Unit> = try {
+        require(stars in 1..5)
+        val uid = requireUserId()
+        val stats = db.collection("recipe_ratings").document(target.key)
+        val mine = stats.collection("ratings").document(uid)
+        db.runTransaction { tx ->
+            val vote = tx.get(mine)
+            val delta = nextRecipeRating(RecipeRatingSummary(myStars = vote.getLong("stars")?.toInt() ?: 0), stars)
+            tx.set(stats, mapOf("ownerId" to target.ownerId, "recipeId" to target.recipeId, "catalog" to target.catalog,
+                "sum" to FieldValue.increment(delta.sum), "count" to FieldValue.increment(delta.count), "updatedAt" to FieldValue.serverTimestamp()), SetOptions.merge())
+            tx.set(mine, mapOf("stars" to stars, "updatedAt" to FieldValue.serverTimestamp()))
+            Unit
+        }.await()
+        Result.success(Unit)
+    } catch (e: CancellationException) { throw e
+    } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun updateUserRecipe(recipe: UserRecipe): Result<Unit> = try {
+        val uid = requireUserId()
+        val id = recipe.managedRecipeId()
+        val ref = userDoc(uid).collection("recipes").document(id)
+        val old = requireNotNull(ref.get().await().toObject(UserRecipe::class.java))
+        val publicationExists = publicRecipeRef(uid, id).get().await().exists()
+        require(old.canManageRecipe(uid)) { "Bạn chỉ được sửa công thức gốc của mình." }
+        val clean = recipe.copy(id = id, userId = uid, originalRecipeId = "", source = "user", authorName = old.authorName, favorite = old.favorite, collectionId = old.collectionId)
+        val cover = clean.imageKey.takeIf { it.startsWith(PhotoRepository.PHOTO_PREFIX) }?.let {
+            db.collection("shared_photos").document(it.removePrefix(PhotoRepository.PHOTO_PREFIX)).get().await()
+        }
+        val values = clean.toCreateMap(uid).toMutableMap().apply { remove("createdAt"); remove("userId"); remove("source"); remove("authorName") }
+        db.batch().apply {
+            update(ref, values)
+            if (clean.visibility == "public") set(publicRecipeRef(uid, id), publicRecipeMap(clean, uid, id))
+            else if (publicationExists) delete(publicRecipeRef(uid, id))
+            if (cover?.getString("userId") == uid) update(cover.reference, "public", clean.visibility == "public")
+        }.commit().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) { throw e
+    } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun deleteUserRecipe(recipe: UserRecipe): Result<Unit> = try {
+        val uid = requireUserId()
+        val ref = userDoc(uid).collection("recipes").document(recipe.managedRecipeId())
+        val profile = userDoc(uid)
+        db.runTransaction { tx ->
+            val current = tx.get(ref).toObject(UserRecipe::class.java)
+            val ownerProfile = tx.get(profile)
+            val publication = tx.get(publicRecipeRef(uid, ref.id))
+            if (current != null) {
+                require(current.canManageRecipe(uid)) { "Bạn chỉ được xóa công thức gốc của mình." }
+                tx.delete(ref)
+                if (publication.exists()) tx.delete(publicRecipeRef(uid, ref.id))
+                if (ownerProfile.exists()) tx.update(profile, mapOf("recipesCount" to ((ownerProfile.getLong("recipesCount") ?: 0) - 1).coerceAtLeast(0), "updatedAt" to FieldValue.serverTimestamp()))
+            }
+            Unit
+        }.await()
+        Result.success(Unit)
+    } catch (e: CancellationException) { throw e
+    } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun changeRecipeVisibility(recipeId: String, makePublic: Boolean): Result<Unit> = try {
+        val uid = requireUserId()
+        val privateRef = userDoc(uid).collection("recipes").document(recipeId)
+        val snapshot = privateRef.get().await()
+        val publicationExists = publicRecipeRef(uid, recipeId).get().await().exists()
+        val recipe = requireNotNull(snapshot.toObject(UserRecipe::class.java)) { "Không tìm thấy công thức." }
+        val photo = recipe.imageKey.takeIf { it.startsWith(PhotoRepository.PHOTO_PREFIX) }?.let {
+            db.collection("shared_photos").document(it.removePrefix(PhotoRepository.PHOTO_PREFIX)).get().await()
+        }
+        val batch = db.batch()
+        batch.update(privateRef, mapOf("visibility" to if (makePublic) "public" else "private", "updatedAt" to FieldValue.serverTimestamp()))
+        if (makePublic) batch.set(publicRecipeRef(uid, recipeId), publicRecipeMap(recipe, uid, recipeId))
+        else if (publicationExists) batch.delete(publicRecipeRef(uid, recipeId))
+        if (photo?.getString("userId") == uid) batch.update(photo.reference, "public", makePublic)
+        batch.commit().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) { throw e
+    } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun migrateLegacyCooksnapLinks() {
+        val uid = requireUserId()
+        var last: DocumentSnapshot? = null
+        do {
+            var query = communityPosts().whereEqualTo("userId", uid).limit(100)
+            last?.let { query = query.startAfter(it) }
+            val page = query.get().await()
+            val batch = db.batch()
+            for (post in page.documents) {
+                if (!post.contains("linkedRecipe")) continue
+                val id = post.getString("recipeId").orEmpty()
+                val recipe = if (id.isNotBlank()) userDoc(uid).collection("recipes").document(id).get().await() else null
+                val linkedId = if (recipe?.getString("visibility") == "public") "${uid}_$id" else ""
+                batch.update(post.reference, mapOf("linkedRecipe" to FieldValue.delete(), "recipeId" to linkedId, "updatedAt" to FieldValue.serverTimestamp()))
+            }
+            batch.commit().await()
+            last = page.documents.lastOrNull()
+        } while (page.size() == 100)
+    }
+
+    /** Public recipe snapshots only; never reads another user's private recipe collection. */
+    internal suspend fun loadRecommendationRecipes(): List<com.example.data.ai.RecipeCandidate> {
+        val uid = requireUserId()
+        val own = userDoc(uid).collection("recipes").get().await().toObjects(UserRecipe::class.java)
+        val public = db.collection("public_recipes").get().await().toObjects(UserRecipe::class.java)
+        return own.map { com.example.data.ai.RecipeCandidate(it, "Kho công thức của bạn") } +
+            public.filterNot { it.userId == uid && own.any { r -> r.id == it.originalRecipeId } }
+                .map { com.example.data.ai.RecipeCandidate(it, "Cộng đồng · ${it.authorName}") }
+    }
 
     /** Per-user like / bookmark state, kept outside the shared post document. */
     private fun postLikes(uid: String) = userDoc(uid).collection("post_likes")
@@ -81,7 +208,7 @@ class BepRepository(private val db: FirebaseFirestore) {
                     snap.toObjects(
                         PantryIngredient::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
+                    ).distinctBy { ingredientLabelKey(it.name) }
                 }
                 .catch { error ->
                     unwrapAndLog(error, OperationType.LIST, path, uid)
@@ -150,6 +277,11 @@ class BepRepository(private val db: FirebaseFirestore) {
         )
     }
 
+    fun observeBlockedUserIds(): Flow<Set<String>> = flow {
+        val uid = requireUserId()
+        emitAll(userDoc(uid).collection("blocked_users").snapshots().map { it.documents.map { doc -> doc.id }.toSet() })
+    }
+
     fun observeCommunityPosts(): Flow<List<CommunityPost>> = flow {
         val uid = requireUserId()
         val path = COMMUNITY_POSTS
@@ -166,8 +298,8 @@ class BepRepository(private val db: FirebaseFirestore) {
         val likedIdsFlow = postLikes(uid).snapshots().map { snap -> snap.documents.map { it.id }.toSet() }
         val bookmarkedIdsFlow = postBookmarks(uid).snapshots().map { snap -> snap.documents.map { it.id }.toSet() }
         emitAll(
-            combine(postsFlow, likedIdsFlow, bookmarkedIdsFlow) { posts, likedIds, bookmarkedIds ->
-                posts.map { post ->
+            combine(postsFlow, likedIdsFlow, bookmarkedIdsFlow, observeBlockedUserIds()) { posts, likedIds, bookmarkedIds, blockedIds ->
+                posts.filterNot { it.userId in blockedIds }.map { post ->
                     post.copy(liked = post.id in likedIds, bookmarked = post.id in bookmarkedIds)
                 }
             }.catch { error ->
@@ -181,7 +313,7 @@ class BepRepository(private val db: FirebaseFirestore) {
         val uid = requireUserId()
         val path = "users/$uid/notifications"
         emitAll(
-            userDoc(uid).collection("notifications")
+            combine(userDoc(uid).collection("notifications")
                 .orderBy("createdAt", Query.Direction.DESCENDING)
                 .snapshots()
                 .map { snap ->
@@ -190,14 +322,16 @@ class BepRepository(private val db: FirebaseFirestore) {
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                     )
                 }
-                .catch { error ->
+                , observeBlockedUserIds()) { notifications, blocked ->
+                    notifications.filter { it.category != "challenge" && it.actorId !in blocked }
+                }.catch { error ->
                     unwrapAndLog(error, OperationType.LIST, path, uid)
                     throw error
                 }
         )
     }
 
-    suspend fun ensureUserSeeded(): Result<Unit> {
+    suspend fun ensureUserProfile(): Result<Unit> {
         var path = "users"
         return try {
             val user = auth.currentUser ?: return Result.failure(IllegalStateException("Chưa đăng nhập"))
@@ -213,34 +347,26 @@ class BepRepository(private val db: FirebaseFirestore) {
                         user.isAnonymous -> "Admin"
                         else -> user.displayName?.takeIf { it.isNotBlank() } ?: "Đầu Bếp BếpAI"
                     },
-                    bio = "Yêu nấu ăn gia đình và khám phá công thức chuẩn vị Việt cùng AI.",
+                    bio = "",
                     avatarUrl = user.photoUrl?.toString().orEmpty(),
-                    levelTitle = "BếpAI Master",
-                    recipesCount = 1,
-                    cooksnapsCount = 3,
-                    savedCount = 2,
-                    aiScansCount = 4
+                    levelTitle = "Thành viên",
+                    recipesCount = 0,
+                    cooksnapsCount = 0,
+                    savedCount = 0,
+                    aiScansCount = 0
                 )
-                batch.set(profileRef, profile.toCreateMap(uid))
-
-                CatalogData.starterPantry(uid).forEach { ing ->
-                    batch.set(userDoc(uid).collection("pantry_items").document(), ing.toCreateMap(uid))
-                }
-                CatalogData.starterCollections(uid).forEach { col ->
-                    batch.set(userDoc(uid).collection("collections").document(), col.toCreateMap(uid))
-                }
-                // The feed is shared now, so starter posts are only seeded once, by the first user,
-                // instead of being copied for every new account.
-                val feedIsEmpty = communityPosts().limit(1).get().await().isEmpty
-                if (feedIsEmpty) {
-                    CatalogData.starterCommunityPosts(uid).forEach { post ->
-                        batch.set(communityPosts().document(), post.toCreateMap(uid))
-                    }
-                }
-                CatalogData.starterNotifications(uid).forEach { notif ->
-                    batch.set(userDoc(uid).collection("notifications").document(), notif.toCreateMap(uid))
-                }
+                val privateData = profile.toCreateMap(uid)
+                batch.set(profileRef, privateData)
+                batch.set(db.collection("public_profiles").document(uid), publicProfileProjection(uid, privateData))
                 batch.commit().await()
+            } else {
+                val data = requireNotNull(snap.data)
+                val projection = publicProfileProjection(uid, data)
+                val publicRef = db.collection("public_profiles").document(uid)
+                val oldPublic = publicRef.get().await()
+                if (!oldPublic.exists() || listOf("userId", "displayName", "bio", "avatarUrl").any { oldPublic.get(it) != projection[it] }) {
+                    publicRef.set(projection).await()
+                }
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -257,13 +383,13 @@ class BepRepository(private val db: FirebaseFirestore) {
             val uid = requireUserId()
             val ref = userDoc(uid)
             path = ref.path
-            ref.update(
-                mapOf(
-                    "displayName" to displayName.trim().take(60).ifBlank { "Đầu Bếp BếpAI" },
-                    "bio" to bio.trim().take(200),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val current = requireNotNull(ref.get().await().data) { "Hồ sơ chưa sẵn sàng. Vui lòng thử lại." }
+            val changes = mapOf("displayName" to displayName.trim().take(60).ifBlank { "Đầu Bếp BếpAI" },
+                "bio" to bio.trim().take(200), "updatedAt" to FieldValue.serverTimestamp())
+            db.batch().apply {
+                update(ref, changes)
+                set(db.collection("public_profiles").document(uid), publicProfileProjection(uid, current + changes))
+            }.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -277,9 +403,13 @@ class BepRepository(private val db: FirebaseFirestore) {
         var path = "users/pantry_items"
         return try {
             val uid = requireUserId()
-            val ref = userDoc(uid).collection("pantry_items").document()
+            val pantry = userDoc(uid).collection("pantry_items")
+            val existing = pantry.orderBy("createdAt", Query.Direction.DESCENDING).get().await().documents
+                .firstOrNull { ingredientLabelKey(it.getString("name").orEmpty()) == ingredientLabelKey(ingredient.name) }
+            val ref = existing?.reference ?: pantry.document()
             path = ref.path
-            ref.set(ingredient.toCreateMap(uid)).await()
+            if (existing == null) ref.set(ingredient.toCreateMap(uid)).await()
+            else ref.update(mapOf("selected" to true, "updatedAt" to FieldValue.serverTimestamp())).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -294,10 +424,27 @@ class BepRepository(private val db: FirebaseFirestore) {
         return try {
             val uid = requireUserId()
             path = "users/$uid/pantry_items"
+            val uniqueItems = items.distinctBy { ingredientLabelKey(it.name) }
+            if (uniqueItems.isEmpty()) return Result.success(Unit)
+            val pantry = userDoc(uid).collection("pantry_items")
+            // Match the display ordering so a rescan updates the visible record, including
+            // accounts that already have duplicate documents from older app versions.
+            val existingByName = pantry.orderBy("createdAt", Query.Direction.DESCENDING)
+                .get().await().documents
+                .groupBy { ingredientLabelKey(it.getString("name").orEmpty()) }
             val batch = db.batch()
-            items.forEach { item ->
-                val ref = userDoc(uid).collection("pantry_items").document()
-                batch.set(ref, item.toCreateMap(uid))
+            uniqueItems.forEach { item ->
+                val existing = existingByName[ingredientLabelKey(item.name)]?.firstOrNull()
+                if (existing != null) {
+                    // Box counts are not reliable quantities; keep the user's saved amount.
+                    batch.update(existing.reference, mapOf(
+                        "selected" to true,
+                        "freshness" to item.freshness,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ))
+                } else {
+                    batch.set(pantry.document(), item.toCreateMap(uid))
+                }
             }
             batch.update(
                 userDoc(uid),
@@ -345,7 +492,17 @@ class BepRepository(private val db: FirebaseFirestore) {
             require(itemId.isNotBlank())
             val ref = userDoc(uid).collection("pantry_items").document(itemId)
             path = ref.path
-            ref.delete().await()
+            val name = ref.get().await().getString("name")
+            val matches = if (name.isNullOrBlank()) listOf(ref) else
+                userDoc(uid).collection("pantry_items").get().await().documents
+                    .filter { ingredientLabelKey(it.getString("name").orEmpty()) == ingredientLabelKey(name) }
+                    .map { it.reference }
+            // Remove legacy duplicates too, otherwise another hidden copy reappears in the UI.
+            matches.chunked(450).forEach { refs ->
+                val batch = db.batch()
+                refs.forEach { batch.delete(it) }
+                batch.commit().await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -367,13 +524,14 @@ class BepRepository(private val db: FirebaseFirestore) {
             val existing = ref.get().await()
             if (existing.exists()) {
                 ref.update(
-                    mapOf(
-                        "favorite" to makeFavorite,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
+                    buildMap {
+                        put("favorite", makeFavorite)
+                        if (!makeFavorite) put("collectionId", "")
+                        put("updatedAt", FieldValue.serverTimestamp())
+                    }
                 ).await()
             } else {
-                val toSave = recipe.copy(favorite = makeFavorite, userId = uid)
+                val toSave = recipe.copy(favorite = makeFavorite, userId = uid, visibility = "private")
                 ref.set(toSave.toCreateMap(uid)).await()
             }
             Result.success(Unit)
@@ -394,6 +552,7 @@ class BepRepository(private val db: FirebaseFirestore) {
             val batch = db.batch()
             val clean = recipe.copy(source = "user", favorite = true, userId = uid)
             batch.set(ref, clean.toCreateMap(uid))
+            if (clean.visibility == "public") batch.set(publicRecipeRef(uid, ref.id), publicRecipeMap(clean, uid, ref.id))
             batch.update(
                 userDoc(uid),
                 mapOf(
@@ -410,6 +569,45 @@ class BepRepository(private val db: FirebaseFirestore) {
             Result.failure(e)
         }
     }
+
+    suspend fun setRecipeCollection(recipeId: String, collectionId: String): Result<Unit> = try {
+        val uid = requireUserId()
+        if (collectionId.isNotEmpty()) require(userDoc(uid).collection("collections").document(collectionId).get().await().exists())
+        userDoc(uid).collection("recipes").document(recipeId).update(mapOf(
+            "collectionId" to collectionId, "updatedAt" to FieldValue.serverTimestamp()
+        )).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) { throw e
+    } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun updatePantryDetails(itemId: String, quantity: String, category: String, freshness: String): Result<Unit> = try {
+        val uid = requireUserId()
+        userDoc(uid).collection("pantry_items").document(itemId).update(mapOf(
+            "quantity" to quantity.trim().take(40).ifBlank { "Chưa nhập" },
+            "category" to category.trim().take(40).ifBlank { "Khác" },
+            "freshness" to freshness.trim().take(40).ifBlank { "Chưa đánh giá" },
+            "updatedAt" to FieldValue.serverTimestamp()
+        )).await()
+        Result.success(Unit)
+    } catch (e: CancellationException) { throw e
+    } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun deleteCollection(collectionId: String): Result<Unit> = try {
+        val uid = requireUserId()
+        val recipes = userDoc(uid).collection("recipes").whereEqualTo("collectionId", collectionId).get().await()
+        // Keep the recipes and their favorite status; unlink members before deleting the group.
+        // Chunking also supports legacy groups larger than a single write batch.
+        recipes.documents.chunked(450).forEach { chunk ->
+            db.batch().apply {
+                chunk.forEach { recipe -> update(recipe.reference, mapOf(
+                    "collectionId" to "", "updatedAt" to FieldValue.serverTimestamp()
+                )) }
+            }.commit().await()
+        }
+        userDoc(uid).collection("collections").document(collectionId).delete().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) { throw e
+    } catch (e: Exception) { Result.failure(e) }
 
     suspend fun createCollection(title: String, subtitle: String): Result<Unit> {
         var path = "users/collections"
@@ -500,6 +698,7 @@ class BepRepository(private val db: FirebaseFirestore) {
             path = postRef.path
             // The like marker and the counter change in one batch; firestore.rules checks both
             // so a user can only add or remove exactly one like.
+            val actorName = userDoc(uid).get().await().getString("displayName").orEmpty().ifBlank { "Thành viên" }
             val batch = db.batch()
             if (post.liked) {
                 batch.delete(likeRef)
@@ -516,6 +715,10 @@ class BepRepository(private val db: FirebaseFirestore) {
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             )
+            if (!post.liked && post.userId != uid) {
+                batch.set(userDoc(post.userId).collection("notifications").document("like_${post.id}_$uid"),
+                    interactionNotification(post.userId, uid, actorName, post.id, "like"))
+            }
             batch.commit().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -548,12 +751,13 @@ class BepRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun createCommunityPost(caption: String, hashtag: String, recipeTitle: String, imageKey: String): Result<Unit> {
+    suspend fun createCommunityPost(caption: String, hashtag: String, recipeTitle: String, imageKey: String, recipe: UserRecipe? = null, linkedRecipeId: String = ""): Result<Unit> {
         var path = COMMUNITY_POSTS
         return try {
             val uid = requireUserId()
             // Prefer the profile name (anonymous demo users have no Firebase displayName).
-            val profileName = userDoc(uid).get().await().getString("displayName")
+            val authorProfile = userDoc(uid).get().await()
+            val profileName = authorProfile.getString("displayName")
             val authorName = profileName?.takeIf { it.isNotBlank() }
                 ?: auth.currentUser?.displayName?.takeIf { it.isNotBlank() }
                 ?: "Đầu Bếp BếpAI"
@@ -562,11 +766,12 @@ class BepRepository(private val db: FirebaseFirestore) {
             val post = CommunityPost(
                 userId = uid,
                 authorName = authorName,
-                authorBadge = "Cooksnap Mới",
+                authorAvatarUrl = authorProfile.getString("avatarUrl").orEmpty(),
                 caption = caption,
-                hashtag = hashtag.ifBlank { "#BuaCom20Phut" },
+                hashtag = hashtag,
                 recipeTitle = recipeTitle,
-                imageKey = imageKey.ifBlank { "banh_xeo_rau_muong" },
+                recipeId = linkedRecipeId.ifBlank { recipe?.let { if (it.source == "catalog") it.id else if (it.originalRecipeId.isNotBlank()) it.id else "${it.userId}_${it.id}" }.orEmpty() },
+                imageKey = imageKey,
                 likesCount = 0,
                 commentsCount = 0
             )
@@ -585,6 +790,61 @@ class BepRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateCommunityPost(postId: String, caption: String, title: String, imageKey: String, recipeId: String): Result<Unit> = try {
+        val uid = requireUserId()
+        require(caption.isNotBlank() && title.isNotBlank() && imageKey.isNotBlank())
+        val ref = communityPosts().document(postId)
+        db.runTransaction { tx ->
+            val old = tx.get(ref)
+            require(old.getString("userId") == uid) { "Bạn chỉ được sửa bài đăng của mình." }
+            tx.update(ref, mapOf("caption" to caption.trim().take(600), "recipeTitle" to title.trim().take(120),
+                "imageKey" to imageKey, "recipeId" to recipeId, "linkedRecipe" to FieldValue.delete(), "updatedAt" to FieldValue.serverTimestamp()))
+        }.await()
+        Result.success(Unit)
+    } catch (e: CancellationException) { throw e
+    } catch (e: Exception) { Result.failure(e) }
+
+    suspend fun deleteCommunityPost(postId: String): Result<Unit> {
+        val path = "$COMMUNITY_POSTS/$postId"
+        return try {
+            val uid = requireUserId()
+            val postRef = communityPosts().document(postId)
+            val profileRef = userDoc(uid)
+            db.runTransaction { transaction ->
+                val post = transaction.get(postRef)
+                if (post.exists()) {
+                    require(post.getString("userId") == uid) { "Bạn chỉ có thể xóa bài đăng của mình." }
+                    val profile = transaction.get(profileRef)
+                    transaction.delete(postRef)
+                    if (profile.exists()) transaction.update(profileRef, mapOf(
+                        "cooksnapsCount" to ((profile.getLong("cooksnapsCount") ?: 0L) - 1L).coerceAtLeast(0L),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ))
+                }
+                // Photos may also be referenced by saved content; deleting a post does not delete shared media.
+                Unit
+            }.await()
+            // Like rules inspect the existing post. Remove markers only after post deletion commits.
+            try {
+                db.batch().apply {
+                    delete(postLikes(uid).document(postId))
+                    delete(postBookmarks(uid).document(postId))
+                }.commit().await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                handleFirestoreError(e, OperationType.DELETE, "users/$uid/post_markers/$postId")
+                // The post is already deleted; stale private markers are ignored by the feed.
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }

@@ -38,11 +38,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,10 +63,25 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.RecipeCollection
 import com.example.data.model.UserRecipe
+import com.example.data.repository.PhotoRepository
+import kotlinx.coroutines.CancellationException
 import com.example.ui.theme.BepColors
 import com.example.util.ImageLoaderHelper
 
 val ScreenPadding = 20.dp
+
+@Composable
+fun BepSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    Switch(checked = checked, onCheckedChange = onCheckedChange, modifier = modifier, enabled = enabled,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = Color.White, checkedTrackColor = BepColors.PrimaryContainer,
+            checkedBorderColor = BepColors.Primary,
+            uncheckedThumbColor = Color(0xFF705A4D), uncheckedTrackColor = Color(0xFFDDD2C9),
+            uncheckedBorderColor = Color(0xFF927C6F),
+            disabledUncheckedThumbColor = Color(0xFF9C8C82), disabledUncheckedTrackColor = BepColors.SurfaceContainer,
+            disabledUncheckedBorderColor = Color(0xFFB5A79D)
+        ))
+}
 
 @Composable
 fun RecipeImage(
@@ -70,14 +89,32 @@ fun RecipeImage(
     modifier: Modifier = Modifier,
     contentDescription: String? = null
 ) {
-    AsyncImage(
-        model = ImageLoaderHelper.imageModel(imageKey),
+    val context = LocalContext.current
+    val sharedPhoto = imageKey?.startsWith(PhotoRepository.PHOTO_PREFIX) == true
+    val imageBytes by produceState<ByteArray?>(initialValue = null, key1 = imageKey) {
+        if (sharedPhoto) {
+            value = try {
+                PhotoRepository(context.applicationContext).download(imageKey.orEmpty())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+    Box(modifier) {
+      AsyncImage(
+        model = if (sharedPhoto) imageBytes else ImageLoaderHelper.imageModel(imageKey),
         contentDescription = contentDescription,
         contentScale = ContentScale.Crop,
-        placeholder = painterResource(R.drawable.img_mam_com_ca_kho),
-        error = painterResource(R.drawable.img_mam_com_ca_kho),
-        modifier = modifier
+        placeholder = painterResource(R.drawable.img_recipe_placeholder),
+        error = painterResource(R.drawable.img_recipe_placeholder),
+        modifier = Modifier.fillMaxSize()
     )
+      if (imageKey == "illustration") Text("Ảnh minh họa", style = MaterialTheme.typography.labelSmall,
+          color = BepColors.TextSecondary, modifier = Modifier.align(Alignment.BottomEnd)
+              .background(BepColors.Background.copy(alpha = 0.92f)).padding(horizontal = 8.dp, vertical = 4.dp))
+    }
 }
 
 @Composable
@@ -259,7 +296,14 @@ fun BepCard(
     val shape = RoundedCornerShape(20.dp)
     val border = BorderStroke(1.dp, BepColors.BorderSubtle)
     val colors = CardDefaults.cardColors(containerColor = color)
-    val elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    val elevation = CardDefaults.cardElevation(
+        defaultElevation = 0.dp,
+        pressedElevation = 0.dp,
+        focusedElevation = 0.dp,
+        hoveredElevation = 0.dp,
+        draggedElevation = 0.dp,
+        disabledElevation = 0.dp
+    )
     if (onClick != null) {
         Card(onClick = onClick, modifier = modifier, shape = shape, border = border, colors = colors, elevation = elevation) {
             content()
@@ -300,8 +344,8 @@ fun FeaturedRecipeCard(
                         .fillMaxWidth()
                         .height(160.dp)
                 )
-                Pill(
-                    "${recipe.matchPercent}% hợp",
+                if (recipe.matchPercent >= 0) Pill(
+                    "${recipe.matchPercent}% nguyên liệu",
                     Modifier
                         .align(Alignment.TopStart)
                         .padding(10.dp),
@@ -319,7 +363,7 @@ fun FeaturedRecipeCard(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "⏱ ${recipe.totalMinutes}p • ⭐ ${recipe.rating} • ${recipe.difficulty}",
+                    "⏱ ${recipe.totalMinutes}p • ${recipe.difficulty}",
                     style = MaterialTheme.typography.bodySmall,
                     color = BepColors.TextSecondary
                 )
@@ -344,8 +388,8 @@ fun GridRecipeCard(
                         .fillMaxWidth()
                         .aspectRatio(1.1f)
                 )
-                Pill(
-                    "${recipe.matchPercent}% hợp",
+                if (recipe.matchPercent >= 0) Pill(
+                    "${recipe.matchPercent}% nguyên liệu",
                     Modifier
                         .align(Alignment.TopStart)
                         .padding(8.dp),
@@ -400,7 +444,8 @@ fun LazyListScope.recipeGrid(
 }
 
 @Composable
-fun CollectionCard(collection: RecipeCollection, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun CollectionCard(collection: RecipeCollection, onClick: () -> Unit, modifier: Modifier = Modifier,
+                   onDelete: (() -> Unit)? = null, deleting: Boolean = false) {
     BepCard(onClick = onClick, modifier = modifier.fillMaxWidth()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             RecipeImage(
@@ -422,8 +467,22 @@ fun CollectionCard(collection: RecipeCollection, onClick: () -> Unit, modifier: 
                 Spacer(Modifier.height(6.dp))
                 Pill("${collection.recipeCount} công thức")
             }
+            if (onDelete != null) CollectionDeleteButton(collection.title, deleting, onDelete)
         }
     }
+}
+
+@Composable
+fun CollectionDeleteButton(title: String, deleting: Boolean, onDelete: () -> Unit) {
+    var confirm by remember { mutableStateOf(false) }
+    TextButton(onClick = { confirm = true }, enabled = !deleting) {
+        Text(if (deleting) "Đang xóa…" else "Xóa", color = BepColors.Error)
+    }
+    if (confirm) AlertDialog(onDismissRequest = { confirm = false },
+        title = { Text("Xóa bộ sưu tập?") },
+        text = { Text("Xóa “$title”? Các công thức vẫn được giữ trong Đã lưu. Bạn không thể khôi phục nhóm sau khi xóa.") },
+        confirmButton = { TextButton(onClick = { confirm = false; onDelete() }, enabled = !deleting) { Text("Xóa bộ sưu tập", color = BepColors.Error) } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Hủy") } })
 }
 
 /** Single-select chip row (categories, filters). */

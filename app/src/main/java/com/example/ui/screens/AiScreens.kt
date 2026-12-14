@@ -38,6 +38,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
@@ -50,9 +52,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -70,6 +74,7 @@ import com.example.R
 import com.example.data.model.AiDishSuggestion
 import com.example.data.model.ChefChatMessage
 import com.example.data.model.PantryIngredient
+import com.example.data.model.pantryFreshnessLabel
 import com.example.data.model.UiState
 import com.example.data.repository.CatalogData
 import com.example.ui.components.BepCard
@@ -98,6 +103,7 @@ fun AiScanScreen(nav: AppNavigator) {
     val scanState by vm.aiScanState.collectAsStateWithLifecycle()
     val pantryState by vm.pantryState.collectAsStateWithLifecycle()
     var manualText by rememberSaveable { mutableStateOf("") }
+    var showQuickSuggestions by rememberSaveable { mutableStateOf(false) }
 
     val analyze: (Bitmap) -> Unit = { bitmap ->
         vm.analyzeFridgePhoto(bitmap) { nav.openConfirmIngredients() }
@@ -114,24 +120,23 @@ fun AiScanScreen(nav: AppNavigator) {
 
     val loading = scanState is UiState.Loading
     val freshItems = (pantryState as? UiState.Success)?.data?.filter { !it.pantryItem }.orEmpty()
+    val selectedCount = freshItems.count { it.selected }
 
     Column(
         Modifier
             .fillMaxSize()
             .background(BepColors.Background)
-            .verticalScroll(rememberScrollState())
-            .padding(ScreenPadding)
+            .imePadding()
     ) {
-        Text(stringResource(R.string.ai_scan_title), style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.height(4.dp))
-        Text(stringResource(R.string.ai_scan_subtitle), color = BepColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
+      Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(ScreenPadding)) {
+        Text("AI Bếp · Hôm nay nấu gì?", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(16.dp))
 
         // Preview / placeholder with loading overlay
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(240.dp)
+                .height(if (scannedBitmap == null) 112.dp else 180.dp)
                 .clip(RoundedCornerShape(24.dp))
                 .background(BepColors.BackgroundWarm)
                 .border(BorderStroke(2.dp, BepColors.PrimaryFixed), RoundedCornerShape(24.dp)),
@@ -142,9 +147,9 @@ fun AiScanScreen(nav: AppNavigator) {
                 Image(bmp.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    BepIcon(R.drawable.ic_camera_ai, null, Modifier.size(48.dp), tint = BepColors.PrimaryContainer)
+                    BepIcon(R.drawable.ic_camera_ai, null, Modifier.size(32.dp), tint = BepColors.PrimaryContainer)
                     Spacer(Modifier.height(8.dp))
-                    Text("Chưa có ảnh nguyên liệu", color = BepColors.TextSecondary)
+                    Text("Ảnh nguyên liệu", color = BepColors.TextSecondary)
                 }
             }
             if (loading) {
@@ -169,14 +174,14 @@ fun AiScanScreen(nav: AppNavigator) {
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PrimaryButton(
-                stringResource(R.string.ai_scan_take_photo),
+                "Chụp ảnh",
                 onClick = { cameraLauncher.launch(null) },
                 enabled = !loading,
                 icon = R.drawable.ic_camera_ai,
                 modifier = Modifier.weight(1f)
             )
             SecondaryButton(
-                stringResource(R.string.ai_scan_pick_gallery),
+                "Chọn ảnh",
                 onClick = { pickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                 enabled = !loading,
                 icon = R.drawable.ic_gallery,
@@ -185,32 +190,42 @@ fun AiScanScreen(nav: AppNavigator) {
         }
 
         Spacer(Modifier.height(20.dp))
-        Text("Thêm nhanh nguyên liệu", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text("Hoặc nhập nguyên liệu", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = manualText,
                 onValueChange = { manualText = it },
-                placeholder = { Text(stringResource(R.string.ai_scan_manual_hint)) },
+                placeholder = { Text("Ví dụ: Cà chua") },
+                enabled = !loading,
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.weight(1f)
             )
             Spacer(Modifier.width(8.dp))
-            PrimaryButton(stringResource(R.string.ai_scan_add_btn), onClick = {
+            PrimaryButton(stringResource(R.string.ai_scan_add_btn), enabled = !loading && manualText.isNotBlank(), onClick = {
                 val text = manualText.trim()
                 if (text.isNotEmpty()) {
-                    vm.addManualIngredient(text, "1 phần")
+                    vm.addManualIngredient(text, "Chưa nhập")
                     manualText = ""
                 }
             })
         }
         Spacer(Modifier.height(10.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = { showQuickSuggestions = !showQuickSuggestions }, enabled = !loading) {
+            Text(if (showQuickSuggestions) "Ẩn gợi ý nguyên liệu phổ biến" else "+ Chọn nhanh nguyên liệu phổ biến")
+        }
+        if (showQuickSuggestions) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             CatalogData.quickScanIngredients.forEach { name ->
+                val existing = freshItems.firstOrNull {
+                    com.example.data.model.ingredientLabelKey(it.name) == com.example.data.model.ingredientLabelKey(name)
+                }
                 AssistChip(
-                    onClick = { vm.addManualIngredient(name, "Vừa đủ") },
-                    label = { Text("+ $name") },
+                    onClick = {
+                        if (existing == null) vm.addManualIngredient(name, "Chưa nhập")
+                    },
+                    enabled = existing == null && !loading,
+                    label = { Text(if (existing == null) "+ $name" else "✓ $name · Đã thêm") },
                     shape = RoundedCornerShape(50),
                     colors = AssistChipDefaults.assistChipColors(containerColor = Color.White),
                     border = BorderStroke(1.dp, BepColors.BorderSubtle)
@@ -222,26 +237,37 @@ fun AiScanScreen(nav: AppNavigator) {
         BepCard(color = BepColors.SecondaryLight, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp)) {
                 Text(
-                    "Tủ lạnh hiện có ${freshItems.size} nguyên liệu sẵn sàng",
+                    "Tủ lạnh: ${freshItems.size} nguyên liệu • Đã chọn $selectedCount",
                     style = MaterialTheme.typography.titleSmall,
                     color = BepColors.Secondary
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    if (freshItems.isEmpty()) "Chưa có nguyên liệu nào. Hãy chụp ảnh hoặc chạm nhanh bên trên."
-                    else freshItems.take(8).joinToString(", ") { it.name },
-                    style = MaterialTheme.typography.bodySmall
                 )
             }
         }
         Spacer(Modifier.height(16.dp))
+        if (pantryState is UiState.Loading || pantryState is UiState.Idle) {
+            Text("Đang tải tủ lạnh…", color = BepColors.TextSecondary)
+        }
+        if (pantryState is UiState.Error) Text((pantryState as UiState.Error).message, color = BepColors.Error)
+        freshItems.forEach { item ->
+          key(item.id) {
+            PantryRow(item, onToggle = { vm.togglePantryItemSelection(item) }, onDelete = { vm.deletePantryItem(item) },
+                onUpdate = { q, c, f -> vm.updatePantryDetails(item, q, c, f) })
+            Spacer(Modifier.height(6.dp))
+          }
+        }
+      }
+      Surface(color = BepColors.Background) {
+       Column(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 12.dp)) {
+        if (selectedCount == 0) Text("Chọn ít nhất 1 nguyên liệu để tiếp tục", style = MaterialTheme.typography.bodySmall, color = BepColors.TextSecondary)
         PrimaryButton(
-            stringResource(R.string.ai_scan_find_recipes),
+            "Kiểm tra $selectedCount nguyên liệu",
             onClick = nav::openConfirmIngredients,
-            enabled = !loading,
+            enabled = !loading && selectedCount > 0 && pantryState is UiState.Success,
             icon = R.drawable.ic_sparkle,
             modifier = Modifier.fillMaxWidth()
         )
+       }
+      }
     }
 }
 
@@ -281,7 +307,7 @@ fun ConfirmIngredientsScreen(nav: AppNavigator) {
             .fillMaxSize()
             .background(BepColors.Background)
     ) {
-        BepTopBar(stringResource(R.string.confirm_title), nav::popBack) {
+        BepTopBar("Kiểm tra nguyên liệu", nav::popBack) {
             SmallIconAction(R.drawable.ic_add, "Thêm nguyên liệu", { showAddDialog = true }, tint = BepColors.Primary)
         }
         LazyColumn(
@@ -308,7 +334,7 @@ fun ConfirmIngredientsScreen(nav: AppNavigator) {
                         Column {
                             Text(stringResource(R.string.confirm_banner), style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "Đã chọn $selectedCount/${items.size} nguyên liệu tươi cho gợi ý AI",
+                                "Đã chọn $selectedCount/${items.size} nguyên liệu",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = BepColors.TextSecondary
                             )
@@ -317,7 +343,8 @@ fun ConfirmIngredientsScreen(nav: AppNavigator) {
                 }
             }
             items(items, key = { it.id }) { item ->
-                PantryRow(item, { vm.togglePantryItemSelection(item) }, { vm.deletePantryItem(item) })
+                PantryRow(item, { vm.togglePantryItemSelection(item) }, { vm.deletePantryItem(item) },
+                    { q, c, f -> vm.updatePantryDetails(item, q, c, f) })
             }
             item {
                 Spacer(Modifier.height(8.dp))
@@ -338,11 +365,12 @@ fun ConfirmIngredientsScreen(nav: AppNavigator) {
                 }
             }
         }
-        Surface(shadowElevation = 8.dp, color = Color.White) {
+        Surface(shadowElevation = 0.dp, color = Color.White) {
             PrimaryButton(
                 if (generating) "BếpAI đang sáng tạo thực đơn..." else stringResource(R.string.confirm_cta),
                 onClick = { vm.generateAiSuggestions { nav.openAiSuggestions() } },
                 loading = generating,
+                enabled = selectedCount > 0,
                 icon = R.drawable.ic_sparkle,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -365,7 +393,11 @@ fun ConfirmIngredientsScreen(nav: AppNavigator) {
 }
 
 @Composable
-private fun PantryRow(item: PantryIngredient, onToggle: () -> Unit, onDelete: () -> Unit) {
+private fun PantryRow(item: PantryIngredient, onToggle: () -> Unit, onDelete: () -> Unit, onUpdate: (String, String, String) -> Unit) {
+    var editing by remember { mutableStateOf(false) }
+    var quantity by remember(item.quantity) { mutableStateOf(item.quantity) }
+    var category by remember(item.category) { mutableStateOf(item.category) }
+    var freshness by remember(item.freshness) { mutableStateOf(pantryFreshnessLabel(item.freshness)) }
     BepCard(modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(start = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Checkbox(
@@ -376,14 +408,24 @@ private fun PantryRow(item: PantryIngredient, onToggle: () -> Unit, onDelete: ()
             Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
                 Text(item.name, style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "${item.quantity} • ${item.category} • ${item.freshness}",
+                    "${item.quantity} • ${item.category} • ${pantryFreshnessLabel(item.freshness)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = BepColors.TextSecondary
                 )
             }
+            SmallIconAction(R.drawable.ic_edit, "Sửa ${item.name}", { editing = true })
             SmallIconAction(R.drawable.ic_delete, "Xóa ${item.name}", onDelete)
         }
     }
+    if (editing) AlertDialog(onDismissRequest = { editing = false }, title = { Text("Cập nhật ${item.name}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(quantity, { quantity = it.take(40) }, label = { Text("Định lượng (vd: 300 g)") })
+                OutlinedTextField(category, { category = it.take(40) }, label = { Text("Nhóm (rau củ, thịt, gia vị…)") })
+                OutlinedTextField(freshness, { freshness = it.take(40) }, label = { Text("Tình trạng") })
+            }
+        }, confirmButton = { TextButton(onClick = { onUpdate(quantity, category, freshness); editing = false }) { Text("Lưu") } },
+        dismissButton = { TextButton(onClick = { editing = false }) { Text("Hủy") } })
 }
 
 // ---------------------------------------------------------------- AI suggestions + chef chat
@@ -393,46 +435,60 @@ private fun PantryRow(item: PantryIngredient, onToggle: () -> Unit, onDelete: ()
 fun AiSuggestionsScreen(nav: AppNavigator) {
     val vm = nav.viewModel
     val state by vm.aiSuggestionsState.collectAsStateWithLifecycle()
-    val style by vm.selectedTasteFilter.collectAsStateWithLifecycle()
+    val matched by vm.matchedSuggestions.collectAsStateWithLifecycle()
+    val matching by vm.matchingRecipes.collectAsStateWithLifecycle()
+    val warning by vm.matchWarning.collectAsStateWithLifecycle()
+    val preparingId by vm.preparingRecipeId.collectAsStateWithLifecycle()
     val allRecipes by vm.allRecipes.collectAsStateWithLifecycle()
     var showChat by rememberSaveable { mutableStateOf(false) }
-
+    DisposableEffect(vm) { onDispose { vm.cancelSuggestionWork() } }
     val suggestions = (state as? UiState.Success)?.data.orEmpty()
-    val summary = when (val s = state) {
-        is UiState.Success -> "BếpAI đã gợi ý ${s.data.size} món theo phong cách '$style'"
-        is UiState.Error -> s.message
-        else -> "Đang chuẩn bị gợi ý..."
-    }
 
     Column(
         Modifier
             .fillMaxSize()
             .background(BepColors.Background)
     ) {
-        BepTopBar(stringResource(R.string.suggestions_title), nav::popBack)
+        BepTopBar("Món phù hợp với tủ lạnh", nav::popBack)
         LazyColumn(
             Modifier.weight(1f),
             contentPadding = PaddingValues(horizontal = ScreenPadding, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                Pill(summary, icon = R.drawable.ic_sparkle)
+                Text("Công thức có sẵn", style = MaterialTheme.typography.titleMedium)
+                if (matching) Text("Đang tìm thêm công thức cộng đồng…", style = MaterialTheme.typography.bodySmall)
+                warning?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = BepColors.Error) }
+                if (!matching && matched.isEmpty()) Text("Chưa tìm thấy công thức phù hợp.")
             }
-            items(suggestions) { suggestion ->
-                // Reflect favourite toggles made after the suggestion was generated.
-                val live = allRecipes.firstOrNull { it.id.isNotBlank() && it.id == suggestion.recipe.id }
-                SuggestionCard(
-                    suggestion = if (live != null) suggestion.copy(recipe = suggestion.recipe.copy(favorite = live.favorite)) else suggestion,
-                    onDetail = { nav.openRecipeDetail(it) },
-                    onCook = {
-                        vm.selectRecipe(it)
-                        nav.openLiveCooking()
-                    },
-                    onFavorite = vm::toggleFavorite
-                )
+            items(matched, key = { "known_${it.recipe.id}" }) { suggestion ->
+                val live = allRecipes.firstOrNull { it.id == suggestion.recipe.id }
+                SuggestionCard(suggestion.copy(recipe = suggestion.recipe.copy(favorite = live?.favorite ?: suggestion.recipe.favorite)),
+                    onDetail = nav::openRecipeDetail,
+                    onCook = { vm.selectRecipe(it); nav.openLiveCooking() }, onFavorite = vm::toggleFavorite,
+                    enabled = preparingId == null)
+            }
+            item {
+                Text("Sáng tạo cùng AI", style = MaterialTheme.typography.titleMedium)
+                if (state is UiState.Loading) Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text("  Đang tìm ý tưởng món ăn…", style = MaterialTheme.typography.bodySmall)
+                }
+                if (state is UiState.Error || state is UiState.Idle) {
+                    if (state is UiState.Error) Text((state as UiState.Error).message, color = BepColors.Error)
+                    TextButton(onClick = { vm.generateAiSuggestions {} }) { Text("Thử lại gợi ý AI") }
+                }
+            }
+            items(suggestions, key = { "ai_${it.recipe.id}" }) { suggestion ->
+                val live = allRecipes.firstOrNull { it.id == suggestion.recipe.id }
+                SuggestionCard(suggestion.copy(recipe = suggestion.recipe.copy(favorite = live?.favorite ?: false)),
+                    onDetail = { vm.openSuggestedRecipe(suggestion, nav::openRecipeDetail) },
+                    onCook = { vm.openSuggestedRecipe(suggestion) { ready -> vm.selectRecipe(ready); nav.openLiveCooking() } },
+                    onFavorite = { vm.openSuggestedRecipe(suggestion) { ready -> vm.toggleFavorite(ready.copy(favorite = live?.favorite ?: false)) } },
+                    preparing = preparingId == suggestion.recipe.id, enabled = preparingId == null)
             }
         }
-        Surface(shadowElevation = 8.dp, color = Color.White) {
+        Surface(shadowElevation = 0.dp, color = Color.White) {
             SecondaryButton(
                 stringResource(R.string.suggestions_open_chat),
                 onClick = { showChat = true },
@@ -457,23 +513,26 @@ private fun SuggestionCard(
     suggestion: AiDishSuggestion,
     onDetail: (com.example.data.model.UserRecipe) -> Unit,
     onCook: (com.example.data.model.UserRecipe) -> Unit,
-    onFavorite: (com.example.data.model.UserRecipe) -> Unit
+    onFavorite: (com.example.data.model.UserRecipe) -> Unit,
+    preparing: Boolean = false,
+    enabled: Boolean = true
 ) {
     val recipe = suggestion.recipe
-    BepCard(onClick = { onDetail(recipe) }, modifier = Modifier.fillMaxWidth()) {
+    BepCard(onClick = { if (enabled) onDetail(recipe) }, modifier = Modifier.fillMaxWidth()) {
         Column {
             Box {
                 RecipeImage(recipe.imageKey, Modifier.fillMaxWidth().height(170.dp))
                 Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Pill("Khớp ${recipe.matchPercent}%", container = BepColors.SecondaryLight, content = BepColors.Secondary)
+                    Pill(if (suggestion.needsDetails) "AI gợi ý" else "Khớp ${recipe.matchPercent}%", container = BepColors.SecondaryLight, content = BepColors.Secondary)
                     Pill(suggestion.savingsLabel.ifBlank { "Tận dụng tủ lạnh" }, container = BepColors.TertiaryFixed, content = BepColors.Tertiary)
                 }
-                FavoriteButton(recipe.favorite, { onFavorite(recipe) }, Modifier.align(Alignment.TopEnd).padding(8.dp))
+                FavoriteButton(recipe.favorite, { if (enabled) onFavorite(recipe) }, Modifier.align(Alignment.TopEnd).padding(8.dp))
             }
             Column(Modifier.padding(14.dp)) {
+                Text(suggestion.sourceLabel, style = MaterialTheme.typography.labelMedium, color = BepColors.Primary)
                 Text(recipe.title, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "⏱ ${recipe.totalMinutes}p • ${recipe.difficulty} • ${recipe.calories} Kcal",
+                    if (suggestion.needsDetails) "Khoảng ${recipe.totalMinutes} phút · Chưa tạo hướng dẫn" else "${recipe.totalMinutes}p • ${recipe.difficulty}",
                     style = MaterialTheme.typography.bodySmall,
                     color = BepColors.TextSecondary
                 )
@@ -481,26 +540,14 @@ private fun SuggestionCard(
                     Spacer(Modifier.height(6.dp))
                     Text(suggestion.missingIngredientsText, style = MaterialTheme.typography.bodySmall, color = BepColors.Primary)
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(BepColors.BackgroundWarm)
-                        .padding(10.dp)
-                ) {
-                    BepIcon(R.drawable.ic_lightbulb, null, Modifier.size(18.dp), tint = BepColors.Tertiary)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        if (suggestion.substitutionTip.isNotBlank()) "Mẹo thay thế AI: ${suggestion.substitutionTip}"
-                        else "Bí quyết BếpAI: ${recipe.aiTip.ifBlank { "Nấu lửa vừa để giữ trọn hương vị." }}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                if (preparing) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("Đang tạo hướng dẫn cho món này…", color = BepColors.Primary, style = MaterialTheme.typography.bodySmall)
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SecondaryButton("Xem chi tiết", { onDetail(recipe) }, Modifier.weight(1f))
-                    PrimaryButton("Nấu ngay", { onCook(recipe) }, Modifier.weight(1f), icon = R.drawable.ic_play)
+                    SecondaryButton(if (suggestion.needsDetails) "Tạo công thức" else "Xem chi tiết", { onDetail(recipe) }, Modifier.weight(1f), enabled = enabled)
+                    PrimaryButton("Nấu ngay", { onCook(recipe) }, Modifier.weight(1f), enabled = enabled, loading = preparing, icon = R.drawable.ic_play)
                 }
             }
         }

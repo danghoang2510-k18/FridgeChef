@@ -7,11 +7,9 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -77,38 +75,33 @@ private val BepColorScheme = lightColorScheme(
     errorContainer = BepColors.ErrorContainer
 )
 
-@OptIn(ExperimentalTextApi::class)
-// res/font/inter.ttf is a variable font: each weight is the same file with a different axis value.
-private fun inter(weight: FontWeight) = Font(
-    resId = R.font.inter,
-    weight = weight,
-    variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight))
-)
-
-val Inter = FontFamily(
-    inter(FontWeight.Normal),
-    inter(FontWeight.Medium),
-    inter(FontWeight.SemiBold),
-    inter(FontWeight.Bold),
-    inter(FontWeight.ExtraBold)
+// Full Vietnamese glyph coverage, bundled locally with a real font file for each weight.
+val BeVietnamPro = FontFamily(
+    Font(R.font.be_vietnam_pro_regular, FontWeight.Normal),
+    Font(R.font.be_vietnam_pro_medium, FontWeight.Medium),
+    Font(R.font.be_vietnam_pro_semibold, FontWeight.SemiBold),
+    Font(R.font.be_vietnam_pro_bold, FontWeight.Bold),
+    Font(R.font.be_vietnam_pro_extrabold, FontWeight.ExtraBold)
 )
 
 private val BepTypography = Typography().run {
-    fun TextStyle.inter() = copy(fontFamily = Inter)
+    fun TextStyle.vietnamese() = copy(fontFamily = BeVietnamPro)
     Typography(
-        displaySmall = displaySmall.inter(),
-        headlineLarge = headlineLarge.inter().copy(fontWeight = FontWeight.ExtraBold),
-        headlineMedium = headlineMedium.inter().copy(fontWeight = FontWeight.Bold, fontSize = 26.sp),
-        headlineSmall = headlineSmall.inter().copy(fontWeight = FontWeight.Bold, fontSize = 22.sp),
-        titleLarge = titleLarge.inter().copy(fontWeight = FontWeight.Bold, fontSize = 20.sp),
-        titleMedium = titleMedium.inter().copy(fontWeight = FontWeight.SemiBold),
-        titleSmall = titleSmall.inter().copy(fontWeight = FontWeight.SemiBold),
-        bodyLarge = bodyLarge.inter(),
-        bodyMedium = bodyMedium.inter(),
-        bodySmall = bodySmall.inter(),
-        labelLarge = labelLarge.inter().copy(fontWeight = FontWeight.SemiBold),
-        labelMedium = labelMedium.inter(),
-        labelSmall = labelSmall.inter()
+        displayLarge = displayLarge.vietnamese(),
+        displayMedium = displayMedium.vietnamese(),
+        displaySmall = displaySmall.vietnamese(),
+        headlineLarge = headlineLarge.vietnamese().copy(fontWeight = FontWeight.ExtraBold),
+        headlineMedium = headlineMedium.vietnamese().copy(fontWeight = FontWeight.Bold, fontSize = 26.sp),
+        headlineSmall = headlineSmall.vietnamese().copy(fontWeight = FontWeight.Bold, fontSize = 22.sp),
+        titleLarge = titleLarge.vietnamese().copy(fontWeight = FontWeight.Bold, fontSize = 20.sp),
+        titleMedium = titleMedium.vietnamese().copy(fontWeight = FontWeight.SemiBold),
+        titleSmall = titleSmall.vietnamese().copy(fontWeight = FontWeight.SemiBold),
+        bodyLarge = bodyLarge.vietnamese(),
+        bodyMedium = bodyMedium.vietnamese(),
+        bodySmall = bodySmall.vietnamese(),
+        labelLarge = labelLarge.vietnamese().copy(fontWeight = FontWeight.SemiBold),
+        labelMedium = labelMedium.vietnamese(),
+        labelSmall = labelSmall.vietnamese()
     )
 }
 

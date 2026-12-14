@@ -2,7 +2,8 @@
   "firestore": [
     {
       "database": "ai-studio-android-9504733b-fa33-45c6-b7d2-bf289c3877ea",
-      "rules": "firestore.rules"
+      "rules": "firestore.rules",
+      "indexes": "firestore.indexes.json"
     }
   ],
   "emulators": {
@@ -12,6 +13,10 @@
     },
     "ui": {
       "enabled": false
+    },
+    "auth": {
+      "host": "127.0.0.1",
+      "port": 9099
     }
   }
 }

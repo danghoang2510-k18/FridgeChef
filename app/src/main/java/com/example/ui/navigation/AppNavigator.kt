@@ -25,6 +25,11 @@ object Routes {
     const val DETAIL = "detail"
     const val LIVE_COOKING = "live_cooking"
     const val CREATE_RECIPE = "create_recipe"
+    const val CREATE_COOKSNAP = "create_cooksnap"
+    const val SAVED_POSTS = "saved_posts"
+    const val SOCIAL_SETTINGS = "social_settings"
+    const val AUTHOR = "author/{authorId}?name={name}"
+    const val POST = "post/{postId}"
     const val NOTIFICATIONS = "notifications"
 
     // Signed-out graph
@@ -39,6 +44,7 @@ object Routes {
 class AppNavigator(
     private val navController: NavHostController,
     val viewModel: BepViewModel,
+    val social: com.example.ui.viewmodel.SocialViewModel,
     private val onShowMessage: (String) -> Unit,
     private val onSignOut: () -> Unit
 ) {
@@ -56,6 +62,7 @@ class AppNavigator(
     }
 
     fun openConfirmIngredients() = push(Routes.CONFIRM)
+    fun openRecipeSearch() = switchTab(MainTab.EXPLORE, exploreCommunity = false)
     fun openAiSuggestions() = push(Routes.SUGGESTIONS)
 
     fun openRecipeDetail(recipe: UserRecipe) {
@@ -64,7 +71,14 @@ class AppNavigator(
     }
 
     fun openLiveCooking() = push(Routes.LIVE_COOKING)
-    fun openCreateRecipe() = push(Routes.CREATE_RECIPE)
+    fun openCreateRecipe() { viewModel.beginCreateRecipe(); push(Routes.CREATE_RECIPE) }
+    fun openEditRecipe(recipe: UserRecipe) { viewModel.beginEditRecipe(recipe); push(Routes.CREATE_RECIPE) }
+    fun openCooksnap() { viewModel.beginCooksnap(); push(Routes.CREATE_COOKSNAP) }
+    fun editCooksnap(post: com.example.data.model.CommunityPost) { viewModel.beginCooksnap(post); push(Routes.CREATE_COOKSNAP) }
+    fun openSavedPosts() = push(Routes.SAVED_POSTS)
+    fun openSocialSettings() = push(Routes.SOCIAL_SETTINGS)
+    fun openAuthor(id: String, name: String) = push("author/$id?name=${android.net.Uri.encode(name)}")
+    fun openPost(postId: String) = push("post/$postId")
     fun openNotifications() = push(Routes.NOTIFICATIONS)
 
     fun popBack() {

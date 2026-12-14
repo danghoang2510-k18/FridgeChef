@@ -21,9 +21,9 @@ data class UserProfile(
     @DocumentId val id: String = "",
     val userId: String = "",
     val displayName: String = "Đầu Bếp BếpAI",
-    val bio: String = "Yêu thích nấu ăn gia đình và khám phá công thức Việt mỗi ngày.",
+    val bio: String = "",
     val avatarUrl: String = "",
-    val levelTitle: String = "BếpAI Master",
+    val levelTitle: String = "Thành viên",
     val recipesCount: Int = 0,
     val cooksnapsCount: Int = 0,
     val savedCount: Int = 0,
@@ -36,7 +36,7 @@ data class UserProfile(
         put("displayName", displayName.trim().take(60).ifBlank { "Đầu Bếp BếpAI" })
         if (bio.isNotBlank()) put("bio", bio.trim().take(200))
         if (avatarUrl.isNotBlank()) put("avatarUrl", avatarUrl.trim().take(500))
-        put("levelTitle", levelTitle.trim().take(40).ifBlank { "BếpAI Master" })
+        put("levelTitle", levelTitle.trim().take(40).ifBlank { "Thành viên" })
         put("recipesCount", recipesCount.coerceAtLeast(0))
         put("cooksnapsCount", cooksnapsCount.coerceAtLeast(0))
         put("savedCount", savedCount.coerceAtLeast(0))
@@ -95,8 +95,8 @@ data class RecipeStep(
     val stepNumber: Int = 1,
     val title: String = "",
     val instruction: String = "",
-    val durationSeconds: Int = 180,
-    val heatLevel: String = "Lửa vừa",
+    val durationSeconds: Int = 0,
+    val heatLevel: String = "",
     val tip: String = ""
 ) {
     fun toMap(): Map<String, Any> = mapOf(
@@ -121,13 +121,15 @@ data class UserRecipe(
     val prepMinutes: Int = 10,
     val cookMinutes: Int = 20,
     val servings: Int = 2,
-    val calories: Int = 380,
-    val rating: Double = 4.8,
+    val calories: Int = 0,
+    val rating: Double = 0.0,
     val matchPercent: Int = 92,
     val imageKey: String = "mam_com_ca_kho",
     val authorName: String = "BếpAI",
     val aiTip: String = "",
     val source: String = "catalog", // "catalog" | "ai" | "user"
+    val visibility: String = "private",
+    val originalRecipeId: String = "",
     val favorite: Boolean = false,
     val collectionId: String = "",
     val ingredients: List<RecipeIngredient> = emptyList(),
@@ -165,6 +167,8 @@ data class UserRecipe(
         put("authorName", authorName.trim().take(80).ifBlank { "BếpAI" })
         if (aiTip.isNotBlank()) put("aiTip", aiTip.trim().take(500))
         put("source", normalizedSource())
+        put("visibility", if (visibility == "public") "public" else "private")
+        if (originalRecipeId.isNotBlank()) put("originalRecipeId", originalRecipeId)
         put("favorite", favorite)
         if (collectionId.isNotBlank()) put("collectionId", collectionId.trim().take(128))
         put("ingredients", ingredients.take(40).map { it.toMap() })
@@ -227,11 +231,13 @@ data class CommunityPost(
     @DocumentId val id: String = "",
     val userId: String = "",
     val authorName: String = "",
-    val authorBadge: String = "Yêu bếp",
+    val authorBadge: String = "", // legacy, not displayed
+    val authorAvatarUrl: String = "",
     val caption: String = "",
-    val hashtag: String = "#BuaCom20Phut",
+    val hashtag: String = "",
     val recipeTitle: String = "",
     val recipeId: String = "",
+    val linkedRecipe: UserRecipe? = null,
     val imageKey: String = "banh_xeo_rau_muong",
     val likesCount: Int = 0,
     val commentsCount: Int = 0,
@@ -243,11 +249,12 @@ data class CommunityPost(
     fun toCreateMap(uid: String): Map<String, Any> = buildMap {
         put("userId", uid)
         put("authorName", authorName.trim().take(80).ifBlank { "Đầu Bếp BếpAI" })
-        if (authorBadge.isNotBlank()) put("authorBadge", authorBadge.trim().take(50))
+        if (authorAvatarUrl.isNotBlank()) put("authorAvatarUrl", authorAvatarUrl.take(500))
         put("caption", caption.trim().take(600).ifBlank { "Vào bếp hôm nay!" })
         if (hashtag.isNotBlank()) put("hashtag", hashtag.trim().take(60))
         if (recipeTitle.isNotBlank()) put("recipeTitle", recipeTitle.trim().take(120))
         if (recipeId.isNotBlank()) put("recipeId", recipeId.trim().take(128))
+        linkedRecipe?.let { put("linkedRecipe", it.toCreateMap(uid)) }
         if (imageKey.isNotBlank()) put("imageKey", imageKey.trim().take(500))
         put("likesCount", likesCount.coerceIn(0, 1000000))
         put("commentsCount", commentsCount.coerceIn(0, 100000))
@@ -263,6 +270,7 @@ data class CommunityPost(
 data class AppNotification(
     @DocumentId val id: String = "",
     val userId: String = "",
+    val actorId: String = "",
     val title: String = "",
     val body: String = "",
     val category: String = "ai", // "ai" | "community" | "challenge"
@@ -303,7 +311,9 @@ data class AiDishSuggestion(
     val recipe: UserRecipe,
     val savingsLabel: String,
     val missingIngredientsText: String,
-    val substitutionTip: String
+    val substitutionTip: String,
+    val sourceLabel: String = "AI gợi ý",
+    val needsDetails: Boolean = false
 )
 
 data class ChefChatMessage(

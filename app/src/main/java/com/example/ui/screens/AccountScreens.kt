@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,6 +29,7 @@ import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -47,11 +49,13 @@ import com.example.R
 import com.example.data.model.AppNotification
 import com.example.data.model.ShoppingItem
 import com.example.data.model.UiState
+import com.example.data.model.canManageRecipe
 import com.example.ui.components.BepCard
 import com.example.ui.components.BepIcon
 import com.example.ui.components.BepTopBar
 import com.example.ui.components.ChoiceChipRow
 import com.example.ui.components.CollectionCard
+import com.example.ui.components.CollectionDeleteButton
 import com.example.ui.components.EmptyState
 import com.example.ui.components.RecipeImage
 import com.example.ui.components.RoundIconButton
@@ -66,28 +70,19 @@ import com.example.ui.theme.BepColors
 
 @Composable
 private fun BepTabs(titles: List<String>, selected: Int, onSelect: (Int) -> Unit) {
-    TabRow(
-        selectedTabIndex = selected,
-        containerColor = Color.Transparent,
-        contentColor = BepColors.Primary,
-        indicator = { positions ->
-            TabRowDefaults.SecondaryIndicator(
-                Modifier.tabIndicatorOffset(positions[selected]),
-                color = BepColors.PrimaryContainer
-            )
-        },
-        modifier = Modifier.padding(horizontal = ScreenPadding)
-    ) {
+    val indicator: @Composable (List<androidx.compose.material3.TabPosition>) -> Unit = { positions ->
+        TabRowDefaults.SecondaryIndicator(Modifier.tabIndicatorOffset(positions[selected]), color = BepColors.PrimaryContainer)
+    }
+    val tabs: @Composable () -> Unit = {
         titles.forEachIndexed { index, title ->
-            Tab(
-                selected = selected == index,
-                onClick = { onSelect(index) },
-                text = { Text(title, fontWeight = FontWeight.SemiBold) },
-                selectedContentColor = BepColors.Primary,
-                unselectedContentColor = BepColors.TextSecondary
-            )
+            Tab(selected = selected == index, onClick = { onSelect(index) }, text = { Text(title, fontWeight = FontWeight.SemiBold) },
+                selectedContentColor = BepColors.Primary, unselectedContentColor = BepColors.TextSecondary)
         }
     }
+    if (titles.size > 3) androidx.compose.material3.ScrollableTabRow(selectedTabIndex = selected, edgePadding = ScreenPadding,
+        containerColor = Color.Transparent, contentColor = BepColors.Primary, indicator = indicator, tabs = tabs)
+    else TabRow(selectedTabIndex = selected, containerColor = Color.Transparent, contentColor = BepColors.Primary,
+        indicator = indicator, modifier = Modifier.padding(horizontal = ScreenPadding), tabs = tabs)
 }
 
 // ---------------------------------------------------------------- Saved
@@ -98,14 +93,27 @@ fun SavedScreen(nav: AppNavigator) {
     val recipes by vm.allRecipes.collectAsStateWithLifecycle()
     val collectionsState by vm.collectionsState.collectAsStateWithLifecycle()
     val shoppingState by vm.shoppingListState.collectAsStateWithLifecycle()
+    val activeCollectionId by vm.activeCollectionId.collectAsStateWithLifecycle()
+    val deletingCollections by vm.deletingCollectionIds.collectAsStateWithLifecycle()
+    var manageCollection by remember { mutableStateOf(false) }
 
     var tab by rememberSaveable { mutableIntStateOf(0) } // 0 recipes, 1 collections, 2 shopping
     var showCollectionDialog by remember { mutableStateOf(false) }
     var showShoppingDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(activeCollectionId) { if (activeCollectionId != null) tab = 2 }
 
     val favorites = recipes.filter { it.favorite }
     val collections = (collectionsState as? UiState.Success)?.data.orEmpty()
     val shopping = (shoppingState as? UiState.Success)?.data.orEmpty()
+
+    if (tab == 1) {
+        Column(Modifier.fillMaxSize().background(BepColors.Background)) {
+            Text("Đã lưu", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 12.dp))
+            BepTabs(listOf("Công thức", "Cooksnap", "Bộ sưu tập", "Đi chợ"), tab) { tab = it }
+            CommunityFeedContent(nav, com.example.data.repository.FeedSpec(com.example.data.repository.FeedKind.SAVED), Modifier.weight(1f))
+        }
+        return
+    }
 
     LazyColumn(
         Modifier
@@ -121,41 +129,54 @@ fun SavedScreen(nav: AppNavigator) {
                 Text("Đã lưu", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
                 SecondaryButton(
                     when (tab) {
-                        1 -> "+ Bộ sưu tập"
-                        2 -> "+ Cần mua"
+                        2 -> "+ Bộ sưu tập"
+                        3 -> "+ Cần mua"
                         else -> "+ Viết công thức"
                     },
                     onClick = {
                         when (tab) {
-                            1 -> showCollectionDialog = true
-                            2 -> showShoppingDialog = true
+                            2 -> showCollectionDialog = true
+                            3 -> showShoppingDialog = true
                             else -> nav.openCreateRecipe()
                         }
                     }
                 )
             }
-            BepTabs(listOf("Công thức", "Bộ sưu tập", "Đi chợ"), tab) { tab = it }
+            BepTabs(listOf("Công thức", "Cooksnap", "Bộ sưu tập", "Đi chợ"), tab) { tab = it }
             Spacer(Modifier.height(10.dp))
         }
         when (tab) {
             0 -> {
                 recipeGrid(favorites, nav::openRecipeDetail, vm::toggleFavorite)
                 if (favorites.isEmpty()) {
-                    item { EmptyState("Chưa có công thức yêu thích.\nNhấn tim trên món bạn thích để lưu vào đây!", icon = R.drawable.ic_heart_outline) }
+                    item { EmptyState("Chưa có món đã lưu.", icon = R.drawable.ic_heart_outline) }
                 }
             }
-            1 -> {
+            2 -> {
+                val active = collections.firstOrNull { it.id == activeCollectionId }
+                if (active != null) {
+                    item {
+                        Column(Modifier.padding(horizontal = ScreenPadding)) {
+                            TextButton(onClick = { vm.selectCollection(null) }) { Text("‹ Tất cả bộ sưu tập") }
+                            Text(active.title, style = MaterialTheme.typography.titleLarge)
+                            TextButton(onClick = { manageCollection = true }) { Text("Chọn / Bỏ món trong nhóm") }
+                            CollectionDeleteButton(active.title, active.id in deletingCollections, { vm.deleteCollection(active.id) })
+                        }
+                    }
+                    val members = favorites.filter { it.collectionId == active.id }
+                    recipeGrid(members, nav::openRecipeDetail, vm::toggleFavorite)
+                    if (members.isEmpty()) item { EmptyState("Bộ sưu tập chưa có món.") }
+                } else {
                 items(collections, key = { it.id }) { col ->
                     CollectionCard(
-                        col,
-                        onClick = {
-                            nav.showMessage("${col.title} (${col.recipeCount} công thức)")
-                            nav.switchTab(MainTab.EXPLORE)
-                        },
+                        col.copy(recipeCount = favorites.count { it.collectionId == col.id }),
+                        onClick = { vm.selectCollection(col.id) },
+                        onDelete = { vm.deleteCollection(col.id) }, deleting = col.id in deletingCollections,
                         modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 6.dp)
                     )
                 }
                 if (collections.isEmpty()) item { EmptyState("Chưa có bộ sưu tập nào.", icon = R.drawable.ic_bookmark) }
+                }
             }
             else -> {
                 items(shopping, key = { it.id }) { item ->
@@ -164,7 +185,7 @@ fun SavedScreen(nav: AppNavigator) {
                 if (shopping.isEmpty()) {
                     item {
                         EmptyState(
-                            "Danh sách đi chợ trống.\nBạn có thể thêm nguyên liệu thiếu từ chi tiết công thức!",
+                            "Danh sách đi chợ trống.",
                             icon = R.drawable.ic_shopping_cart
                         )
                     }
@@ -173,6 +194,27 @@ fun SavedScreen(nav: AppNavigator) {
         }
     }
 
+    if (manageCollection && activeCollectionId != null) {
+        AlertDialog(onDismissRequest = { manageCollection = false },
+            title = { Text("Chọn món đã lưu") },
+            text = {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp)) {
+                    if (favorites.isEmpty()) item { Text("Hãy nhấn tim để lưu món trước.") }
+                    items(favorites, key = { it.id }) { recipe ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(recipe.collectionId == activeCollectionId, { checked ->
+                                vm.setRecipeCollection(recipe, if (checked) activeCollectionId.orEmpty() else "")
+                            })
+                            Column {
+                                Text(recipe.title)
+                                if (recipe.collectionId.isNotBlank() && recipe.collectionId != activeCollectionId)
+                                    Text("Sẽ chuyển từ nhóm khác", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }, confirmButton = { TextButton(onClick = { manageCollection = false }) { Text("Xong") } })
+    }
     if (showCollectionDialog) {
         TwoFieldDialog(
             title = "Tạo bộ sưu tập mới",
@@ -227,16 +269,24 @@ private fun ShoppingRow(item: ShoppingItem, onToggle: () -> Unit, onDelete: () -
 @Composable
 fun ProfileScreen(nav: AppNavigator) {
     val vm = nav.viewModel
+    val deletingCollections by vm.deletingCollectionIds.collectAsStateWithLifecycle()
     val profileState by vm.profileState.collectAsStateWithLifecycle()
     val recipes by vm.allRecipes.collectAsStateWithLifecycle()
     val collectionsState by vm.collectionsState.collectAsStateWithLifecycle()
 
     var tab by rememberSaveable { mutableIntStateOf(0) } // 0 my recipes, 1 collections, 2 saved
+    var accountOpen by remember { mutableStateOf(false) }
+    var notificationPermission by remember { mutableStateOf(com.example.util.AppNotifications.allowed(nav.viewModel.getApplication())) }
+    val appContext = androidx.compose.ui.platform.LocalContext.current
+    val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
+        notificationPermission = it
+        if (it) com.example.util.AppNotifications.schedule(appContext)
+    }
     var showEdit by remember { mutableStateOf(false) }
     var confirmSignOut by remember { mutableStateOf(false) }
 
     val profile = (profileState as? UiState.Success)?.data
-    val mine = recipes.filter { it.source == "user" }.ifEmpty { recipes.take(2) }
+    val mine = recipes.filter { it.canManageRecipe(vm.uid) }
     val saved = recipes.filter { it.favorite }
     val collections = (collectionsState as? UiState.Success)?.data.orEmpty()
 
@@ -286,7 +336,6 @@ fun ProfileScreen(nav: AppNavigator) {
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(profile?.displayName ?: "Đầu Bếp BếpAI", style = MaterialTheme.typography.titleLarge)
-                Text(profile?.levelTitle ?: "BếpAI Master", color = BepColors.Primary, style = MaterialTheme.typography.labelLarge)
                 Spacer(Modifier.height(6.dp))
                 Text(
                     profile?.bio?.ifBlank { null } ?: "Yêu bếp Việt mỗi ngày",
@@ -306,6 +355,16 @@ fun ProfileScreen(nav: AppNavigator) {
                     SecondaryButton("Đăng món", nav::openCreateRecipe, Modifier.weight(1f), icon = R.drawable.ic_add)
                 }
             }
+            Row(Modifier.padding(horizontal = ScreenPadding)) {
+                TextButton({ accountOpen = true }) { Text("Tài khoản") }
+                TextButton({ nav.openAuthor(vm.uid, profile?.displayName ?: "Cooksnap của tôi") }) { Text("Cooksnap của tôi") }
+            }
+            Column(Modifier.padding(horizontal = ScreenPadding)) {
+                TextButton(onClick = {
+                    if (android.os.Build.VERSION.SDK_INT >= 33 && !com.example.util.AppNotifications.allowed(appContext)) permissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    else appContext.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, appContext.packageName))
+                }) { Text(if (notificationPermission) "Cài đặt thông báo" else "Bật thông báo") }
+            }
             Spacer(Modifier.height(12.dp))
             BepTabs(listOf("Món của tôi", "Bộ sưu tập", "Đã lưu"), tab) { tab = it }
             Spacer(Modifier.height(10.dp))
@@ -314,8 +373,9 @@ fun ProfileScreen(nav: AppNavigator) {
             1 -> {
                 items(collections, key = { it.id }) { col ->
                     CollectionCard(
-                        col,
-                        onClick = { nav.switchTab(MainTab.SAVED) },
+                        col.copy(recipeCount = saved.count { it.collectionId == col.id }),
+                        onClick = { vm.selectCollection(col.id); nav.switchTab(MainTab.SAVED) },
+                        onDelete = { vm.deleteCollection(col.id) }, deleting = col.id in deletingCollections,
                         modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 6.dp)
                     )
                 }
@@ -329,6 +389,7 @@ fun ProfileScreen(nav: AppNavigator) {
         }
     }
 
+    if (accountOpen) AccountSecurityDialog { accountOpen = false }
     if (showEdit) {
         TwoFieldDialog(
             title = "Chỉnh sửa hồ sơ",
@@ -369,7 +430,7 @@ private fun Stat(label: String, value: Int, modifier: Modifier = Modifier) {
 
 // ---------------------------------------------------------------- Notifications
 
-private val notificationFilters = listOf("Tất cả" to "all", "AI" to "ai", "Cộng đồng" to "community", "Thử thách" to "challenge")
+private val notificationFilters = listOf("Tất cả" to "all", "AI" to "ai", "Cộng đồng" to "community")
 
 @Composable
 fun NotificationsScreen(nav: AppNavigator) {
@@ -400,6 +461,7 @@ fun NotificationsScreen(nav: AppNavigator) {
                 NotificationCard(notif) {
                     vm.markNotificationRead(notif)
                     when (notif.targetType) {
+                        "post" -> nav.openPost(notif.targetId)
                         "ai_scan" -> nav.switchTab(MainTab.AI_SCAN)
                         "community" -> nav.switchTab(MainTab.EXPLORE, exploreCommunity = true)
                         "recipe" -> vm.selectRecipeById(notif.targetId)?.let(nav::openRecipeDetail)
@@ -429,7 +491,6 @@ private fun NotificationCard(item: AppNotification, onClick: () -> Unit) {
                 BepIcon(
                     when (item.category) {
                         "community" -> R.drawable.ic_heart_filled
-                        "challenge" -> R.drawable.ic_flame
                         else -> R.drawable.ic_sparkle
                     },
                     null, Modifier.size(20.dp), tint = BepColors.Primary
