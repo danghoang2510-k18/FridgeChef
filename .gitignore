@@ -25,3 +25,6 @@ README_No.md
 # Keep signing keys out of git.
 *.jks
 *.keystore
+
+admin-web/node_modules/
+admin-web/dist/

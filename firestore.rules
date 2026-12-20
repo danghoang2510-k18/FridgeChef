@@ -29,6 +29,10 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
     function isBlocked(left, right) {
       return exists(/databases/$(database)/documents/users/$(left)/blocked_users/$(right)) ||
              exists(/databases/$(database)/documents/users/$(right)/blocked_users/$(left));
@@ -184,7 +188,7 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly(['caption', 'hashtag', 'recipeId', 'recipeTitle', 'imageKey', 'linkedRecipe', 'updatedAt']) && isValidCommunityPost(incoming()) &&
                          (!incoming().diff(existing()).affectedKeys().hasAny(['recipeId']) || !('recipeId' in incoming()) || incoming().recipeId == '' || isCatalogRating(incoming().recipeId) || exists(/databases/$(database)/documents/public_recipes/$(incoming().recipeId)))) ||
                         (isLikeToggle(postId) && incoming().likesCount is int && incoming().likesCount >= 0 && incoming().likesCount <= 1000000 && incoming().updatedAt == request.time));
-      allow delete: if isOwner(existing().userId);
+      allow delete: if isOwner(existing().userId) || isAdmin();
     }
 
     match /community_posts/{postId}/comments/{commentId} {
@@ -195,7 +199,7 @@ service cloud.firestore {
         incoming().userId == request.auth.uid && !isBlocked(request.auth.uid, get(postPath(postId)).data.userId) && incoming().authorName == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.displayName &&
         incoming().text is string && incoming().text.size() > 0 && incoming().text.size() <= 600 &&
         incoming().createdAt == request.time;
-      allow delete: if isOwner(existing().userId) && isValidId(commentId);
+      allow delete: if (isOwner(existing().userId) || isAdmin()) && isValidId(commentId);
     }
 
     function validInteractionNotice(ownerUid, notificationId) {
@@ -219,6 +223,7 @@ service cloud.firestore {
 
     match /community_reports/{reportId} {
       allow get: if isSignedIn() && isValidId(reportId) && reportId.matches('^' + request.auth.uid + '_.*');
+      allow get, list: if isAdmin();
       allow create: if isSignedIn() && isValidId(reportId) &&
         incoming().keys().hasOnly(['userId', 'postId', 'postOwnerId', 'reason', 'details', 'status', 'captionSnapshot', 'imageSnapshot', 'createdAt']) &&
         incoming().userId == request.auth.uid && isValidId(incoming().postId) && reportId == request.auth.uid + '_' + incoming().postId &&
@@ -227,6 +232,10 @@ service cloud.firestore {
         incoming().details is string && incoming().details.size() <= 500 &&
         incoming().captionSnapshot == get(postPath(incoming().postId)).data.caption &&
         incoming().imageSnapshot == get(postPath(incoming().postId)).data.get('imageKey', '') && incoming().createdAt == request.time;
+      allow update: if isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status']) &&
+        incoming().status in ['pending', 'resolved', 'dismissed'];
+      allow delete: if isAdmin();
     }
 
     function ratingStatsPath(key) {
@@ -259,6 +268,7 @@ service cloud.firestore {
     }
     match /recipe_ratings/{key} {
       allow get: if isValidId(key) && canReadRating(key);
+      allow list: if isAdmin();
       allow create, update: if isSignedIn() && isValidId(key) &&
         incoming().keys().hasOnly(['ownerId', 'recipeId', 'catalog', 'sum', 'count', 'updatedAt']) &&
         incoming().catalog is bool && validRatingTarget(key, incoming()) &&
@@ -289,12 +299,13 @@ service cloud.firestore {
         isValidUserRecipe(incoming()) && incoming().favorite == false &&
         (!('collectionId' in incoming()) || incoming().collectionId == '') &&
         getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/recipes/$(incoming().originalRecipeId)).data.visibility == 'public';
-      allow delete: if isOwner(existing().userId);
+      allow delete: if isOwner(existing().userId) || isAdmin();
     }
 
     // Small shared JPEG previews; photo bytes are fetched only when an image is displayed.
     match /shared_photos/{photoId} {
       allow get: if isSignedIn() && isValidId(photoId) && (isOwner(existing().userId) || !('public' in existing()) || existing().public == true);
+      allow list: if isAdmin();
       allow create: if isSignedIn() && isValidId(photoId) &&
                        incoming().keys().hasOnly(['userId', 'image', 'contentType', 'createdAt', 'public']) &&
                        incoming().userId == request.auth.uid &&
@@ -302,11 +313,30 @@ service cloud.firestore {
                        (!('public' in incoming()) || incoming().public is bool) &&
                        incoming().contentType == 'image/jpeg' && incoming().createdAt == request.time;
       allow update: if isOwner(existing().userId) && incoming().public is bool && incoming().diff(existing()).affectedKeys().hasOnly(['public']);
-      allow delete: if isOwner(existing().userId) && isValidId(photoId);
+      allow delete: if (isOwner(existing().userId) || isAdmin()) && isValidId(photoId);
+    }
+
+    match /admins/{uid} {
+      allow get: if isOwner(uid) && isValidId(uid);
+      allow list, write: if false;
+    }
+
+    match /admin_user_locks/{uid} {
+      allow get: if isOwner(uid) || isAdmin();
+      allow list, delete: if isAdmin();
+      allow create, update: if isAdmin() &&
+        isValidId(uid) &&
+        incoming().keys().hasOnly(['locked', 'reason', 'updatedAt', 'updatedBy']) &&
+        incoming().locked is bool &&
+        incoming().reason is string &&
+        incoming().reason.size() <= 300 &&
+        incoming().updatedAt == request.time &&
+        incoming().updatedBy == request.auth.uid;
     }
 
     match /public_profiles/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && !isBlocked(request.auth.uid, userId);
+      allow list: if isAdmin();
       allow create, update: if isOwner(userId) && isValidId(userId) &&
         incoming().keys().hasOnly(['userId', 'displayName', 'bio', 'avatarUrl', 'updatedAt']) &&
         incoming().userId == userId && incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 60 &&
