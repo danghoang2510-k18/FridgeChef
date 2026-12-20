@@ -28,6 +28,7 @@ data class UserProfile(
     val cooksnapsCount: Int = 0,
     val savedCount: Int = 0,
     val aiScansCount: Int = 0,
+    val banned: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {

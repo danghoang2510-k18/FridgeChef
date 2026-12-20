@@ -1,0 +1,109 @@
+package com.example.data.repository
+
+import android.content.Context
+import com.example.R
+import com.example.data.model.AdminMember
+import com.example.data.model.AdminReport
+import com.example.data.model.AdminUser
+import com.example.data.model.CommunityPost
+import com.example.data.model.UserRecipe
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+
+/**
+ * Mọi thao tác của admin. Rules trên Firebase mới là nơi kiểm tra quyền thật:
+ * nếu tài khoản không có document admins/{uid}, các hàm dưới đây sẽ bị từ chối.
+ */
+class AdminRepository(context: Context) {
+    private val db = FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id))
+    private val auth = FirebaseAuth.getInstance()
+    private fun myUid(): String = requireNotNull(auth.currentUser?.uid) { "Bạn chưa đăng nhập." }
+
+    suspend fun isCurrentUserAdmin(): Boolean {
+        val uid = auth.currentUser?.uid ?: return false
+        return try {
+            db.collection("admins").document(uid).get().await().exists()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    // ---- Đọc dữ liệu (realtime: web sửa gì, app thấy ngay) ----
+
+    fun observeReports(): Flow<List<AdminReport>> =
+        db.collection("community_reports")
+            .orderBy("createdAt", Query.Direction.DESCENDING).limit(200)
+            .snapshots().map { it.toObjects(AdminReport::class.java) }
+
+    // Rules của community_posts chỉ cho list tối đa 100 bài một lần
+    fun observePosts(): Flow<List<CommunityPost>> =
+        db.collection("community_posts")
+            .orderBy("createdAt", Query.Direction.DESCENDING).limit(100)
+            .snapshots().map { it.toObjects(CommunityPost::class.java) }
+
+    fun observeUsers(): Flow<List<AdminUser>> =
+        db.collection("users").limit(500)
+            .snapshots().map { snap -> snap.toObjects(AdminUser::class.java).sortedBy { it.displayName.lowercase() } }
+
+    /** Công thức công khai, dùng cho số liệu và biểu đồ danh mục ở tab Tổng quan. */
+    fun observePublicRecipes(): Flow<List<UserRecipe>> =
+        db.collection("public_recipes").limit(500)
+            .snapshots().map { it.toObjects(UserRecipe::class.java) }
+
+    /** Báo cáo công thức (web admin của Kha dùng). Chỉ cần status/createdAt nên dùng lại AdminReport. */
+    fun observeRecipeReports(): Flow<List<AdminReport>> =
+        db.collection("recipe_reports").limit(200)
+            .snapshots().map { it.toObjects(AdminReport::class.java) }
+
+    fun observeAdmins(): Flow<List<AdminMember>> =
+        db.collection("admins").snapshots().map { it.toObjects(AdminMember::class.java) }
+
+    // ---- Ghi dữ liệu ----
+
+    suspend fun deletePost(postId: String) {
+        db.collection("community_posts").document(postId).delete().await()
+    }
+
+    /** status: "resolved" (đã xử lý) hoặc "rejected" (bỏ qua). */
+    suspend fun resolveReport(report: AdminReport, status: String, deletePost: Boolean) {
+        if (deletePost) deletePost(report.postId)
+        db.collection("community_reports").document(report.id).update(
+            mapOf(
+                "status" to status,
+                "handledBy" to myUid(),
+                "handledAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+    }
+
+    suspend fun grantAdmin(user: AdminUser) {
+        db.collection("admins").document(user.id).set(
+            mapOf(
+                "email" to "",
+                "displayName" to user.displayName,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "addedBy" to myUid()
+            )
+        ).await()
+    }
+
+    suspend fun revokeAdmin(uid: String) {
+        require(uid != myUid()) { "Không thể tự gỡ quyền của chính mình." }
+        db.collection("admins").document(uid).delete().await()
+    }
+
+    /** Cần Rules ở bước 3.1 mới chạy được. */
+    suspend fun setBanned(userId: String, banned: Boolean) {
+        require(userId != myUid()) { "Không thể tự khóa tài khoản của mình." }
+        db.collection("users").document(userId).update("banned", banned).await()
+    }
+}

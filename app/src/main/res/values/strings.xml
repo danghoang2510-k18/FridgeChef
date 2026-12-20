@@ -16,7 +16,11 @@
     <string name="auth_facebook_cta">Đăng nhập với Facebook</string>
     <string name="auth_facebook_not_configured">Chưa cấu hình Facebook App ID (res/values/facebook_config.xml).</string>
     <string name="auth_facebook_failed">Đăng nhập Facebook thất bại. Vui lòng thử lại.</string>
-    <string name="auth_facebook_collision">Email này đã được dùng với cách đăng nhập khác (ví dụ Google). Hãy đăng nhập bằng cách đó.</string>
+    <string name="auth_facebook_collision">Email này đã được dùng với cách đăng nhập khác (ví dụ Google). Hãy đăng nhập bằng cách đó một lần, app sẽ tự liên kết Facebook.</string>
+    <string name="auth_facebook_link_needed">%1$s đã có tài khoản BếpAI. Hãy đăng nhập bằng Google (hoặc email/mật khẩu) bạn dùng trước đây một lần, app sẽ tự liên kết Facebook vào tài khoản đó.</string>
+    <string name="auth_link_facebook_success">Đã liên kết Facebook. Lần sau bạn có thể đăng nhập bằng Facebook hoặc Google.</string>
+    <string name="auth_link_facebook_failed">Không liên kết được Facebook. Bạn vẫn đăng nhập bình thường, hãy thử lại sau.</string>
+    <string name="auth_link_email_mismatch">Bạn vừa đăng nhập bằng tài khoản khác %1$s nên chưa liên kết Facebook. Hãy đăng xuất và đăng nhập đúng tài khoản đó.</string>
     <string name="auth_google_reauth_failed">Google không xác thực được tài khoản. Vui lòng thử lại hoặc liên hệ người quản lý ứng dụng.</string>
     <string name="auth_account_cta">Đăng nhập / Đăng ký bằng email</string>
     <string name="login_title">Chào mừng trở lại!</string>

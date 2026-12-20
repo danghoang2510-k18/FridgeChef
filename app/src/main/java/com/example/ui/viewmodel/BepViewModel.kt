@@ -30,6 +30,7 @@ import com.example.data.model.UiState
 import com.example.data.model.UserProfile
 import com.example.data.model.UserRecipe
 import com.example.data.model.*
+import com.example.data.repository.AdminRepository
 import com.example.data.repository.BepRepository
 import com.example.data.repository.CatalogData
 import com.example.data.repository.PhotoRepository
@@ -63,6 +64,12 @@ class BepViewModel(
 
     private val repository = BepRepository(application)
     private val aiRepository = BepAiRepository()
+
+    private val adminRepository = AdminRepository(application)
+    private val _isAdmin = MutableStateFlow(false)
+    val isAdmin : StateFlow<Boolean> = _isAdmin.asStateFlow()
+
+
     private val photoRepository = PhotoRepository(application)
     private val _editingRecipe = MutableStateFlow<UserRecipe?>(null)
     val editingRecipe = _editingRecipe.asStateFlow()
@@ -184,14 +191,18 @@ class BepViewModel(
     val notificationsState: StateFlow<UiState<List<AppNotification>>> = repository.observeNotifications()
         .asUiState("Không thể tải thông báo")
 
+    val catalogRecipes: StateFlow<List<UserRecipe>> = repository.observeCatalogRecipes()
+        .catch { emit(CatalogData.catalogRecipes) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, CatalogData.catalogRecipes)
+
     val publicRecipesState = repository.observePublicRecipes().asUiState("Không thể tải công thức công khai")
-    val allRecipes: StateFlow<List<UserRecipe>> = combine(userRecipesState, publicRecipesState, pantryState) { ownState, publicState, pantry ->
+    val allRecipes: StateFlow<List<UserRecipe>> = combine(userRecipesState, publicRecipesState, pantryState, catalogRecipes) { ownState, publicState, pantry, catalogList ->
         val own = (ownState as? UiState.Success)?.data.orEmpty()
         val public = (publicState as? UiState.Success)?.data.orEmpty().filterNot { shared ->
             shared.userId == uid && own.any { it.id == shared.originalRecipeId }
         }
         val byId = own.associateBy { it.id }
-        val catalog = CatalogData.catalogRecipes.map { byId[it.id] ?: it.copy(favorite = false, collectionId = "") }
+        val catalog = catalogList.map { byId[it.id] ?: it.copy(favorite = false, collectionId = "") }
         (own.filter { recipe -> catalog.none { it.id == recipe.id } } + public.filter { shared -> own.none { it.id == shared.id } } + catalog).map { recipe ->
             val available = (pantry as? UiState.Success)?.data?.filter { it.selected }?.map { it.name }
             com.example.data.ai.withPantryAvailability(recipe, available)
@@ -268,6 +279,10 @@ class BepViewModel(
             }.onFailure { err ->
                 Log.w(TAG, "User seed check failed: ${err.message}")
             }
+        }
+        // Kiểm tra tài khoản hiện tại có phải admin không (admins/{uid})
+        viewModelScope.launch {
+            _isAdmin.value = adminRepository.isCurrentUserAdmin()
         }
     }
 
@@ -387,6 +402,12 @@ class BepViewModel(
         if (_aiSuggestionsState.value is UiState.Loading) _aiSuggestionsState.value = UiState.Idle
     }
 
+    fun seedCatalog() = viewModelScope.launch {
+        repository.seedCatalogRecipes()
+            .onSuccess { _toastEvent.tryEmit("Đã thêm công thức mẫu") }
+            .onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Không thể thêm công thức mẫu lên.") }
+    }
+
     fun generateAiSuggestions(onSuccessNavigate: () -> Unit) {
         val pantry = (pantryState.value as? UiState.Success)?.data.orEmpty().filter { it.selected && !it.pantryItem }
         if (pantry.isEmpty()) { _toastEvent.tryEmit("Hãy chọn ít nhất một nguyên liệu."); return }
@@ -402,7 +423,7 @@ class BepViewModel(
         val context = "Nguyên liệu người dùng có: ${amounts.joinToString()}. Gia vị đã xác nhận: ${spices.joinToString().ifBlank { "chưa xác nhận" }}. Phong cách: $style. Giữ đúng món đã chọn; không mặc định các nguyên liệu khác là có sẵn."
         suggestionContext = context
         val own = (userRecipesState.value as? UiState.Success)?.data.orEmpty()
-        val initial = own.map { RecipeCandidate(it, "Kho công thức của bạn") } + CatalogData.catalogRecipes.map { RecipeCandidate(it, "Công thức có sẵn") }
+        val initial = own.map { RecipeCandidate(it, "Kho công thức của bạn") } + catalogRecipes.value.map { RecipeCandidate(it, "Công thức có sẵn") }
         _matchedSuggestions.value = matchRecipeCandidates(initial, names, spices, style)
         _matchWarning.value = null
         _matchingRecipes.value = true

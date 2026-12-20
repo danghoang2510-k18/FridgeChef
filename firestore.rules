@@ -188,6 +188,12 @@ service cloud.firestore {
       allow delete: if isAdmin() && uid != request.auth.uid;
     }
 
+    // Công thức mẫu: ai đăng nhập cũng đọc được, chỉ admin được thêm/sửa/xóa
+    match /catalog_recipes/{recipeId} {
+      allow get, list: if isSignedIn();
+      allow create, update, delete: if isAdmin() && recipeId.matches('^catalog_.*');
+    }
+
     // Shared community feed: any signed-in user can read; only the author can create/edit/delete,
     // others can only toggle a like (see isLikeToggle).
 
@@ -295,7 +301,8 @@ service cloud.firestore {
       return /databases/$(database)/documents/recipe_ratings/$(key)/ratings/$(request.auth.uid);
     }
     function isCatalogRating(key) {
-      return key in ['catalog_thit_kho_tau', 'catalog_canh_chua', 'catalog_trung_ca_chua', 'catalog_thit_xao_ca_rot', 'catalog_banh_xeo', 'catalog_ca_kho_to'];
+      return key in ['catalog_thit_kho_tau', 'catalog_canh_chua', 'catalog_trung_ca_chua', 'catalog_thit_xao_ca_rot', 'catalog_banh_xeo', 'catalog_ca_kho_to'] ||
+          (key.matches('^catalog_.*') && exists(/databases/$(database)/documents/catalog_recipes/$(key)));
     }
     function canReadRating(key) {
       return isSignedIn() && (isCatalogRating(key) || exists(/databases/$(database)/documents/public_recipes/$(key)) || key.matches('^' + request.auth.uid + '_.*'));

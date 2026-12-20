@@ -274,6 +274,8 @@ fun ProfileScreen(nav: AppNavigator) {
     val recipes by vm.allRecipes.collectAsStateWithLifecycle()
     val collectionsState by vm.collectionsState.collectAsStateWithLifecycle()
 
+    val isAdmin by vm.isAdmin.collectAsStateWithLifecycle()
+
     var tab by rememberSaveable { mutableIntStateOf(0) } // 0 my recipes, 1 collections, 2 saved
     var accountOpen by remember { mutableStateOf(false) }
     var notificationPermission by remember { mutableStateOf(com.example.util.AppNotifications.allowed(nav.viewModel.getApplication())) }
@@ -358,6 +360,11 @@ fun ProfileScreen(nav: AppNavigator) {
             Row(Modifier.padding(horizontal = ScreenPadding)) {
                 TextButton({ accountOpen = true }) { Text("Tài khoản") }
                 TextButton({ nav.openAuthor(vm.uid, profile?.displayName ?: "Cooksnap của tôi") }) { Text("Cooksnap của tôi") }
+                if (isAdmin) {
+                    TextButton({ nav.openAdmin() }) {
+                        Text("Quản trị", color = BepColors.Primary)
+                    }
+                }
             }
             Column(Modifier.padding(horizontal = ScreenPadding)) {
                 TextButton(onClick = {

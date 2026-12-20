@@ -3,6 +3,7 @@ package com.example.util
 import android.app.Activity
 import android.content.Context
 import android.util.Log
+import android.widget.Toast
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -16,6 +17,7 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.auth.AuthCredential
 import com.google.firebase.auth.FacebookAuthProvider
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
@@ -34,6 +36,49 @@ import kotlinx.coroutines.withContext
 
 object AuthHelper {
     private const val TAG = "AuthHelper"
+
+    /**
+     * Facebook credential kept after a "same email, different provider" collision.
+     * The user signs in once with the old method (Google or email/password), then
+     * [linkPendingCredentialIfAny] attaches Facebook to that same account (same UID).
+     * Kept in memory only: if the app is killed, the user just taps Facebook again.
+     */
+    private class PendingLink(val credential: AuthCredential, val email: String?)
+
+    @Volatile
+    private var pendingLink: PendingLink? = null
+
+    fun hasPendingLink(): Boolean = pendingLink != null
+
+    /**
+     * Call right after a successful sign-in. Links the pending Facebook credential to the
+     * current user, then shows the result as a Toast (the auth screen is usually gone by then).
+     * Runs NonCancellable because signing in removes the auth screen and cancels its scope.
+     */
+    suspend fun linkPendingCredentialIfAny(context: Context) {
+        val pending = pendingLink ?: return
+        pendingLink = null
+        val appContext = context.applicationContext
+        withContext(NonCancellable) {
+            val user = Firebase.auth.currentUser ?: return@withContext
+            if (pending.email != null && !pending.email.equals(user.email, ignoreCase = true)) {
+                Log.w(TAG, "Pending Facebook link skipped: signed-in email differs")
+                toast(appContext, appContext.getString(R.string.auth_link_email_mismatch, pending.email))
+                return@withContext
+            }
+            try {
+                user.linkWithCredential(pending.credential).await()
+                toast(appContext, appContext.getString(R.string.auth_link_facebook_success))
+            } catch (e: Exception) {
+                Log.e(TAG, "Linking Facebook to existing account failed", e)
+                toast(appContext, appContext.getString(R.string.auth_link_facebook_failed))
+            }
+        }
+    }
+
+    private fun toast(context: Context, message: String) {
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+    }
 
     fun authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
         val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -115,9 +160,14 @@ object AuthHelper {
                 val cred = credentialManager.getCredential(activity, request).credential
                 if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                     val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                    Firebase.auth.signInWithCredential(
-                        GoogleAuthProvider.getCredential(token, null)
-                    ).await()
+                    // NonCancellable: signing in swaps out the auth screen (cancelling its scope),
+                    // but a pending Facebook link must still run right after.
+                    withContext(NonCancellable) {
+                        Firebase.auth.signInWithCredential(
+                            GoogleAuthProvider.getCredential(token, null)
+                        ).await()
+                        linkPendingCredentialIfAny(activity)
+                    }
                     onAuthSuccess()
                 } else {
                     onAuthError("Loại thông tin đăng nhập không hợp lệ.")
@@ -153,26 +203,32 @@ object AuthHelper {
     /**
      * Exchanges the Facebook access token (from LoginManager) for a Firebase session.
      * Needs the Facebook provider enabled in Firebase Console > Authentication > Sign-in method.
+     *
+     * If the Facebook email already belongs to an account made with Google or email/password,
+     * Firebase throws [FirebaseAuthUserCollisionException]. The Facebook credential is then kept
+     * and [onNeedsLink] is called with that email, so the UI can ask the user to sign in with
+     * the old method once; Facebook gets linked right after (see [linkPendingCredentialIfAny]).
      */
     fun signInWithFacebookToken(
         context: Context,
         token: AccessToken,
         scope: CoroutineScope,
         onAuthSuccess: () -> Unit,
+        onNeedsLink: (email: String?) -> Unit,
         onAuthError: (String) -> Unit
     ) {
         scope.launch {
+            val credential = FacebookAuthProvider.getCredential(token.token)
             try {
-                Firebase.auth.signInWithCredential(
-                    FacebookAuthProvider.getCredential(token.token)
-                ).await()
+                Firebase.auth.signInWithCredential(credential).await()
                 onAuthSuccess()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: FirebaseAuthUserCollisionException) {
-                Log.w(TAG, "Facebook account email already linked to another provider", e)
+                Log.w(TAG, "Facebook email already used by another provider, waiting to link", e)
+                pendingLink = PendingLink(e.updatedCredential ?: credential, e.email)
                 LoginManager.getInstance().logOut()
-                onAuthError(context.getString(R.string.auth_facebook_collision))
+                onNeedsLink(e.email)
             } catch (e: Exception) {
                 Log.e(TAG, "Firebase sign-in with Facebook failed", e)
                 LoginManager.getInstance().logOut()
