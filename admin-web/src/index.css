@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  --color-bg: #fcf9f8;
+  --color-bg-warm: #fff5eb;
+  --color-surface: #ffffff;
+  --color-surface-low: #f6f3f2;
+  --color-border-subtle: #eae3dc;
+  --color-primary: #a23f09;
+  --color-primary-container: #f47c45;
+  --color-primary-fixed: #ffdbcd;
+  --color-secondary: #366945;
+  --color-secondary-light: #e7f0e5;
+  --color-tertiary: #845400;
+  --color-tertiary-fixed: #ffddb6;
+  --color-text-primary: #1b1c1c;
+  --color-text-muted: #57423a;
+  --color-text-subtle: #777777;
+  --color-error: #d9534f;
+  --color-error-container: #ffdad6;
+}
+
+:root {
+  font-family: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  color: #1b1c1c;
+  background-color: #fcf9f8;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: #fcf9f8;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Flat scrollbars matching warm minimal theme */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: #fcf9f8;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #d8cdc3;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #c2b3a6;
+}

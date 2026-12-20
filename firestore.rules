@@ -29,6 +29,18 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    // Admin = tài khoản có document admins/{uid}
+    function isAdmin() {
+      return isSignedIn() &&
+          exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // Tài khoản bị admin khóa: users/{uid}.banned == true
+    function isBanned() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('banned', false) == true;
+    }
+
     function isBlocked(left, right) {
       return exists(/databases/$(database)/documents/users/$(left)/blocked_users/$(right)) ||
              exists(/databases/$(database)/documents/users/$(right)/blocked_users/$(left));
@@ -161,14 +173,31 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+
+
+    // Danh sách admin.
+    // - Ai đăng nhập cũng được đọc document của chính mình (để app biết mình có phải admin không).
+    // - Admin được xem toàn bộ danh sách, thêm và gỡ admin khác.
+    // - Admin không tự gỡ chính mình (tránh lỡ tay làm mất admin cuối cùng).
+    match /admins/{uid} {
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(uid) &&
+          incoming().keys().hasOnly(['email', 'displayName', 'createdAt', 'addedBy']) &&
+          incoming().addedBy == request.auth.uid;
+      allow delete: if isAdmin() && uid != request.auth.uid;
+    }
+
     // Shared community feed: any signed-in user can read; only the author can create/edit/delete,
     // others can only toggle a like (see isLikeToggle).
+
     match /community_posts/{postId} {
       allow get: if isSignedIn() && isValidId(postId);
       allow list: if isSignedIn() &&
         ((('limit' in request.query) && request.query.limit != null && request.query.limit <= 100) ||
          ((!('limit' in request.query) || request.query.limit == null) && resource.data.userId is string && resource.data.userId.size() > 0));
       allow create: if isSignedIn() &&
+                       !isBanned() &&
                        isValidId(postId) &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'authorName', 'caption', 'likesCount', 'commentsCount', 'createdAt', 'updatedAt']) &&
@@ -177,6 +206,7 @@ service cloud.firestore {
                        (!('recipeId' in incoming()) || incoming().recipeId == '' || incoming().recipeId.matches('^catalog_.*') ||
                          exists(/databases/$(database)/documents/public_recipes/$(incoming().recipeId)));
       allow update: if isSignedIn() &&
+                       !isBanned() &&
                        isValidId(postId) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
@@ -184,18 +214,18 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly(['caption', 'hashtag', 'recipeId', 'recipeTitle', 'imageKey', 'linkedRecipe', 'updatedAt']) && isValidCommunityPost(incoming()) &&
                          (!incoming().diff(existing()).affectedKeys().hasAny(['recipeId']) || !('recipeId' in incoming()) || incoming().recipeId == '' || isCatalogRating(incoming().recipeId) || exists(/databases/$(database)/documents/public_recipes/$(incoming().recipeId)))) ||
                         (isLikeToggle(postId) && incoming().likesCount is int && incoming().likesCount >= 0 && incoming().likesCount <= 1000000 && incoming().updatedAt == request.time));
-      allow delete: if isOwner(existing().userId);
+      allow delete: if isOwner(existing().userId) || isAdmin();
     }
 
     match /community_posts/{postId}/comments/{commentId} {
       allow get: if isSignedIn() && isValidId(commentId) && exists(postPath(postId));
       allow list: if isSignedIn() && exists(postPath(postId)) && request.query.limit <= 100;
-      allow create: if isSignedIn() && isValidId(commentId) && exists(postPath(postId)) &&
+      allow create: if isSignedIn() && isValidId(commentId) && exists(postPath(postId)) && !isBanned() &&
         incoming().keys().hasOnly(['userId', 'authorName', 'text', 'createdAt']) &&
         incoming().userId == request.auth.uid && !isBlocked(request.auth.uid, get(postPath(postId)).data.userId) && incoming().authorName == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.displayName &&
         incoming().text is string && incoming().text.size() > 0 && incoming().text.size() <= 600 &&
         incoming().createdAt == request.time;
-      allow delete: if isOwner(existing().userId) && isValidId(commentId);
+      allow delete: if (isOwner(existing().userId) || isAdmin()) && isValidId(commentId);
     }
 
     function validInteractionNotice(ownerUid, notificationId) {
@@ -218,7 +248,14 @@ service cloud.firestore {
     }
 
     match /community_reports/{reportId} {
-      allow get: if isSignedIn() && isValidId(reportId) && reportId.matches('^' + request.auth.uid + '_.*');
+      allow get: if (isSignedIn() && !isBanned() && isValidId(reportId) && reportId.matches('^' + request.auth.uid + '_.*')) || isAdmin();
+      allow list: if isAdmin();
+      // Admin chỉ được đổi trạng thái báo cáo, không sửa nội dung người báo cáo viết
+      allow update: if isAdmin() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'handledBy', 'handledAt', 'adminNote']) &&
+          incoming().status in ['pending', 'resolved', 'rejected'] &&
+          incoming().handledBy == request.auth.uid && incoming().handledAt == request.time;
+      allow delete: if isAdmin();
       allow create: if isSignedIn() && isValidId(reportId) &&
         incoming().keys().hasOnly(['userId', 'postId', 'postOwnerId', 'reason', 'details', 'status', 'captionSnapshot', 'imageSnapshot', 'createdAt']) &&
         incoming().userId == request.auth.uid && isValidId(incoming().postId) && reportId == request.auth.uid + '_' + incoming().postId &&
@@ -227,6 +264,28 @@ service cloud.firestore {
         incoming().details is string && incoming().details.size() <= 500 &&
         incoming().captionSnapshot == get(postPath(incoming().postId)).data.caption &&
         incoming().imageSnapshot == get(postPath(incoming().postId)).data.get('imageKey', '') && incoming().createdAt == request.time;
+    }
+
+    match /recipe_reports/{reportId} {
+      allow get: if (isSignedIn() && !isBanned() && isValidId(reportId) && reportId.matches('^' + request.auth.uid + '_.*')) || isAdmin();
+      allow list: if isAdmin();
+      // Admin chỉ được đổi trạng thái báo cáo, không sửa nội dung người báo cáo viết
+      allow update: if isAdmin() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'handledBy', 'handledAt', 'adminNote']) &&
+          incoming().status in ['pending', 'resolved', 'rejected'] &&
+          incoming().handledBy == request.auth.uid && incoming().handledAt == request.time;
+      allow delete: if isAdmin();
+      allow create: if isSignedIn() && !isBanned() && isValidId(reportId) &&
+        incoming().keys().hasOnly(['userId', 'recipeId', 'recipeOwnerId', 'reason', 'details', 'status', 'titleSnapshot', 'imageSnapshot', 'createdAt']) &&
+        incoming().userId == request.auth.uid && isValidId(incoming().recipeId) && reportId == request.auth.uid + '_' + incoming().recipeId &&
+        exists(/databases/$(database)/documents/public_recipes/$(incoming().recipeId)) &&
+        incoming().recipeOwnerId == get(/databases/$(database)/documents/public_recipes/$(incoming().recipeId)).data.userId &&
+        incoming().recipeOwnerId != request.auth.uid &&
+        incoming().reason in ['spam', 'inappropriate', 'misinformation', 'harassment', 'other'] && incoming().status == 'pending' &&
+        incoming().details is string && incoming().details.size() <= 500 &&
+        incoming().titleSnapshot == get(/databases/$(database)/documents/public_recipes/$(incoming().recipeId)).data.title &&
+        incoming().imageSnapshot == get(/databases/$(database)/documents/public_recipes/$(incoming().recipeId)).data.get('imageKey', '') &&
+        incoming().createdAt == request.time;
     }
 
     function ratingStatsPath(key) {
@@ -282,27 +341,27 @@ service cloud.firestore {
     }
     match /public_recipes/{publicId} {
       allow get, list: if isSignedIn();
-      allow create, update: if isSignedIn() && isValidId(publicId) &&
+      allow create, update: if isSignedIn() && isValidId(publicId) && !isBanned() &&
         incoming().userId == request.auth.uid && incoming().visibility == 'public' &&
         isValidId(incoming().originalRecipeId) && publicId == request.auth.uid + '_' + incoming().originalRecipeId &&
         incoming().keys().hasOnly(['userId', 'title', 'story', 'category', 'difficulty', 'prepMinutes', 'cookMinutes', 'servings', 'calories', 'rating', 'matchPercent', 'imageKey', 'authorName', 'aiTip', 'source', 'visibility', 'originalRecipeId', 'favorite', 'collectionId', 'ingredients', 'steps', 'tags', 'createdAt', 'updatedAt']) &&
         isValidUserRecipe(incoming()) && incoming().favorite == false &&
         (!('collectionId' in incoming()) || incoming().collectionId == '') &&
         getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/recipes/$(incoming().originalRecipeId)).data.visibility == 'public';
-      allow delete: if isOwner(existing().userId);
+      allow delete: if isOwner(existing().userId) || isAdmin();
     }
 
     // Small shared JPEG previews; photo bytes are fetched only when an image is displayed.
     match /shared_photos/{photoId} {
-      allow get: if isSignedIn() && isValidId(photoId) && (isOwner(existing().userId) || !('public' in existing()) || existing().public == true);
-      allow create: if isSignedIn() && isValidId(photoId) &&
+      allow get: if isSignedIn() && isValidId(photoId) && (isOwner(existing().userId) || isAdmin() || !('public' in existing()) || existing().public == true);
+      allow create: if isSignedIn() && isValidId(photoId) &&  !isBanned() &&
                        incoming().keys().hasOnly(['userId', 'image', 'contentType', 'createdAt', 'public']) &&
                        incoming().userId == request.auth.uid &&
                        incoming().image is bytes && incoming().image.size() > 0 && incoming().image.size() <= 120000 &&
                        (!('public' in incoming()) || incoming().public is bool) &&
                        incoming().contentType == 'image/jpeg' && incoming().createdAt == request.time;
       allow update: if isOwner(existing().userId) && incoming().public is bool && incoming().diff(existing()).affectedKeys().hasOnly(['public']);
-      allow delete: if isOwner(existing().userId) && isValidId(photoId);
+      allow delete: if (isOwner(existing().userId) || isAdmin()) && isValidId(photoId);
     }
 
     match /public_profiles/{userId} {
@@ -318,8 +377,8 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get: if isOwner(userId) && isValidId(userId);
-      allow list: if isOwner(userId);
+      allow get: if (isOwner(userId) || isAdmin()) && isValidId(userId);
+      allow list: if isOwner(userId) || isAdmin();
       allow create: if isOwner(userId) &&
                        isValidId(userId) &&
                        incoming().userId == request.auth.uid &&
@@ -332,6 +391,8 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'bio', 'avatarUrl', 'levelTitle', 'recipesCount', 'cooksnapsCount', 'savedCount', 'aiScansCount', 'updatedAt']);
+      allow update: if isAdmin() && userId != request.auth.uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['banned']) && incoming().banned is bool;
       allow delete: if isOwner(userId) && isValidId(userId);
 
       match /following/{otherUid} {

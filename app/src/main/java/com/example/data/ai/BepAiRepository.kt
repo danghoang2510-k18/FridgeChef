@@ -7,6 +7,7 @@ import com.example.data.model.RecipeIngredient
 import com.example.data.model.RecipeStep
 import com.example.data.model.ScannedIngredientDraft
 import com.example.data.model.UserRecipe
+import com.example.data.repository.CatalogData
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Schema
@@ -229,6 +230,7 @@ class BepAiRepository {
     suspend fun autofillRecipeDraft(dishTitle: String, requirements: String = ""): Result<UserRecipe> {
         return try {
             val prompt = "Hãy soạn công thức nấu món '$dishTitle' chuẩn vị Việt Nam bằng tiếng Việt, " +
+                "chọn trường category thuộc đúng 1 trong 5 giá trị: ${CatalogData.recipeCategories.joinToString(", ")}, " +
                 "đầy đủ nguyên liệu định lượng rõ ràng, các bước nấu chi tiết kèm thời gian (giây) và mẹo đầu bếp. " + requirements
             val response = withTimeout(TIMEOUT_MS) {
                 autofillModel.generateContent(prompt)
@@ -257,11 +259,13 @@ class BepAiRepository {
                     tip = s.optString("tip")
                 )
             }
+            val rawCategory = obj.optString("category", "Món mặn")
+            val normalizedCategory = rawCategory.takeIf { it in CatalogData.recipeCategories } ?: "Món mặn"
             Result.success(
                 UserRecipe(
                     title = obj.optString("title", dishTitle),
                     story = obj.optString("story"),
-                    category = obj.optString("category", "Món mặn"),
+                    category = normalizedCategory,
                     difficulty = obj.optString("difficulty", "Dễ"),
                     prepMinutes = obj.optInt("prepMinutes", 10).coerceIn(1, 180),
                     cookMinutes = obj.optInt("cookMinutes", 20).coerceIn(1, 240),

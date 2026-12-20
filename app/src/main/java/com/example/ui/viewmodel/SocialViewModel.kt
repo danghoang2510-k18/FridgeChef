@@ -54,6 +54,11 @@ class SocialViewModel(application: Application, val uid: String) : AndroidViewMo
         val created = repository.report(post.id, reason, details)
         _messages.emit(if (created) "Đã gửi báo cáo để quản trị viên xem xét." else "Bạn đã báo cáo bài đăng này.")
     }
+    suspend fun reportRecipe(recipe: com.example.data.model.UserRecipe, reason: String, details: String) {
+        val publicRecipeId = if (recipe.id.startsWith("${recipe.userId}_")) recipe.id else "${recipe.userId}_${recipe.id}"
+        val created = repository.reportRecipe(publicRecipeId, reason, details)
+        _messages.emit(if (created) "Đã gửi báo cáo công thức để quản trị viên xem xét." else "Bạn đã báo cáo công thức này.")
+    }
 }
 
 class SocialViewModelFactory(private val app: Application, private val uid: String) : ViewModelProvider.Factory {

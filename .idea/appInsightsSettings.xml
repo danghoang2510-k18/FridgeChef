@@ -23,8 +23,8 @@
             <InsightsFilterSettings>
               <option name="connection">
                 <ConnectionSetting>
-                  <option name="appId" value="com.aistudio.bepai.vxkpqm" />
-                  <option name="mobileSdkAppId" value="1:44236043387:android:e23256228c4fa77c83dede" />
+                  <option name="appId" value="com.bepai.fridgechef" />
+                  <option name="mobileSdkAppId" value="1:44236043387:android:dc9b194b0fabcfc983dede" />
                   <option name="projectId" value="gen-lang-client-0719923142" />
                   <option name="projectNumber" value="44236043387" />
                 </ConnectionSetting>

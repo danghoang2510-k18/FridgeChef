@@ -46,6 +46,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -240,17 +246,20 @@ private fun SignedInApp(vm: BepViewModel, showMessage: (String) -> Unit, onSignO
 
 @Composable
 private fun BottomBar(current: MainTab, onSelect: (MainTab) -> Unit) {
-    // The raised button is a sibling of the Surface, whose clipping used to cut it off.
-    // Reserve its overhang in layout so both its drawing and touch target stay in bounds.
-    Box(Modifier.fillMaxWidth()) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
-            color = Color.White,
-            shadowElevation = 0.dp
-        ) {
+    // The Surface's top edge bulges up around the raised button, so border and shadow hug it.
+    // The button lives inside the Surface (it fits within the bump): as a sibling, the elevated Surface would draw over it.
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = BottomBarHumpShape,
+        color = Color.White,
+        border = BorderStroke(1.dp, BepColors.BorderSubtle),
+        shadowElevation = 8.dp
+    ) {
+        Box(Modifier.fillMaxWidth()) {
             Row(
                 Modifier
                 .fillMaxWidth()
+                .padding(top = HumpRise)
                 .navigationBarsPadding()
                 .heightIn(min = 72.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -263,12 +272,35 @@ private fun BottomBar(current: MainTab, onSelect: (MainTab) -> Unit) {
                     }
                 }
             }
+            AiCenterButton(
+                selected = current == MainTab.AI_SCAN,
+                onClick = { onSelect(MainTab.AI_SCAN) },
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 6.dp).fillMaxWidth(0.2f)
+            )
         }
-        AiCenterButton(
-            selected = current == MainTab.AI_SCAN,
-            onClick = { onSelect(MainTab.AI_SCAN) },
-            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(0.2f)
-        )
+    }
+}
+
+private val HumpRise = 28.dp
+
+// Flat bar whose top edge rises into a smooth bump centred on the AI button (button top sits 6dp below the peak).
+private object BottomBarHumpShape : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val d = density.density
+        val top = HumpRise.value * d
+        val cx = size.width / 2
+        val out = 2 * d // sides and bottom sit just off-screen so the border only shows along the top edge
+        val path = Path().apply {
+            moveTo(-out, top)
+            lineTo(cx - 60 * d, top)
+            cubicTo(cx - 34 * d, top, cx - 40 * d, 0f, cx, 0f)
+            cubicTo(cx + 40 * d, 0f, cx + 34 * d, top, cx + 60 * d, top)
+            lineTo(size.width + out, top)
+            lineTo(size.width + out, size.height + out)
+            lineTo(-out, size.height + out)
+            close()
+        }
+        return Outline.Generic(path)
     }
 }
 

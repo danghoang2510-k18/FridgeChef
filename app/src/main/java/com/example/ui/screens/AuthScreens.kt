@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import android.app.Activity
+import android.util.Log
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -52,6 +56,13 @@ import com.example.ui.components.ScreenPadding
 import com.example.ui.components.SecondaryButton
 import com.example.ui.theme.BepColors
 import com.example.util.AuthHelper
+import com.facebook.CallbackManager
+import com.facebook.FacebookCallback
+import com.facebook.FacebookException
+import com.facebook.login.LoginManager
+import com.facebook.login.LoginResult
+
+private val FacebookBlue = Color(0xFF1877F2)
 
 @Composable
 fun AuthScreen(
@@ -62,6 +73,42 @@ fun AuthScreen(
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var fbLoading by remember { mutableStateOf(false) }
+
+    // Facebook Login: LoginManager opens the Facebook app / Custom Tab and reports back through
+    // callbackManager; the access token is then exchanged for a Firebase session in AuthHelper.
+    val callbackManager = remember { CallbackManager.Factory.create() }
+    val fbLauncher = rememberLauncherForActivityResult(
+        LoginManager.getInstance().createLogInActivityResultContract(callbackManager, null)
+    ) { /* handled by the FacebookCallback below */ }
+    DisposableEffect(callbackManager) {
+        val loginManager = LoginManager.getInstance()
+        loginManager.registerCallback(callbackManager, object : FacebookCallback<LoginResult> {
+            override fun onSuccess(result: LoginResult) {
+                AuthHelper.signInWithFacebookToken(
+                    context = activity,
+                    token = result.accessToken,
+                    scope = scope,
+                    onAuthSuccess = { fbLoading = false },
+                    onAuthError = { msg ->
+                        fbLoading = false
+                        error = msg
+                    }
+                )
+            }
+
+            override fun onCancel() {
+                fbLoading = false
+            }
+
+            override fun onError(exception: FacebookException) {
+                Log.e("AuthScreen", "Facebook login failed", exception)
+                fbLoading = false
+                error = exception.localizedMessage ?: activity.getString(R.string.auth_facebook_failed)
+            }
+        })
+        onDispose { loginManager.unregisterCallback(callbackManager) }
+    }
 
     Column(
         Modifier
@@ -109,6 +156,7 @@ fun AuthScreen(
         PrimaryButton(
             text = stringResource(R.string.auth_google_cta),
             loading = loading,
+            enabled = !fbLoading,
             onClick = {
                 loading = true
                 error = null
@@ -123,6 +171,24 @@ fun AuthScreen(
                     },
                     onAuthCancelled = { loading = false }
                 )
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(10.dp))
+        PrimaryButton(
+            text = stringResource(R.string.auth_facebook_cta),
+            loading = fbLoading,
+            enabled = !loading,
+            icon = R.drawable.ic_facebook,
+            container = FacebookBlue,
+            onClick = {
+                error = null
+                if (!AuthHelper.isFacebookConfigured(activity)) {
+                    error = activity.getString(R.string.auth_facebook_not_configured)
+                } else {
+                    fbLoading = true
+                    fbLauncher.launch(AuthHelper.FACEBOOK_PERMISSIONS)
+                }
             },
             modifier = Modifier.fillMaxWidth()
         )

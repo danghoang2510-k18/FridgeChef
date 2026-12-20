@@ -9,12 +9,16 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.R
+import com.facebook.AccessToken
+import com.facebook.login.LoginManager
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.auth.FacebookAuthProvider
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
@@ -137,6 +141,46 @@ object AuthHelper {
         }
     }
 
+    /** Facebook permissions requested at login. "email" needs the Email permission enabled in the Meta app. */
+    val FACEBOOK_PERMISSIONS = listOf("email", "public_profile")
+
+    /** False while res/values/facebook_config.xml still holds the placeholder App ID. */
+    fun isFacebookConfigured(context: Context): Boolean {
+        val appId = context.getString(R.string.facebook_app_id)
+        return appId.isNotBlank() && appId.all { it.isDigit() }
+    }
+
+    /**
+     * Exchanges the Facebook access token (from LoginManager) for a Firebase session.
+     * Needs the Facebook provider enabled in Firebase Console > Authentication > Sign-in method.
+     */
+    fun signInWithFacebookToken(
+        context: Context,
+        token: AccessToken,
+        scope: CoroutineScope,
+        onAuthSuccess: () -> Unit,
+        onAuthError: (String) -> Unit
+    ) {
+        scope.launch {
+            try {
+                Firebase.auth.signInWithCredential(
+                    FacebookAuthProvider.getCredential(token.token)
+                ).await()
+                onAuthSuccess()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: FirebaseAuthUserCollisionException) {
+                Log.w(TAG, "Facebook account email already linked to another provider", e)
+                LoginManager.getInstance().logOut()
+                onAuthError(context.getString(R.string.auth_facebook_collision))
+            } catch (e: Exception) {
+                Log.e(TAG, "Firebase sign-in with Facebook failed", e)
+                LoginManager.getInstance().logOut()
+                onAuthError(e.localizedMessage ?: context.getString(R.string.auth_facebook_failed))
+            }
+        }
+    }
+
     fun signOut(
         credentialManager: CredentialManager,
         scope: CoroutineScope,
@@ -151,6 +195,12 @@ object AuthHelper {
                 } catch (e: Exception) {
                     Log.w(TAG, "Failed to clear credential state: ${e.message}")
                 } finally {
+                    // Clears the Facebook session too, so the next login can pick another account.
+                    try {
+                        LoginManager.getInstance().logOut()
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Facebook logout failed: ${e.message}")
+                    }
                     Firebase.auth.signOut()
                     onSignOutComplete()
                 }
