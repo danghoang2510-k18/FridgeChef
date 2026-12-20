@@ -19,6 +19,7 @@ import {
   deleteRecipeRemote,
   fetchAllAdminData,
   fetchPostComments,
+  resolveRecipeReportRemote,
   resolveReportRemote,
   setUserLockRemote,
   signOutAdmin,
@@ -96,6 +97,10 @@ export function App() {
     setSession(newSession);
     setActiveTab("dashboard");
     if (newSession.mode === "firebase") {
+      setUsers([]);
+      setRecipes([]);
+      setCooksnaps([]);
+      setGrowthData([]);
       void loadLiveData();
     } else {
       setUsers(INITIAL_USERS);
@@ -114,6 +119,10 @@ export function App() {
 
   const pendingReportsCount = cooksnaps.reduce(
     (sum, p) => sum + p.reports.filter((r) => r.status === "pending").length,
+    0
+  );
+  const pendingRecipeReportsCount = recipes.reduce(
+    (sum, r) => sum + r.reports.filter((rep) => rep.status === "pending").length,
     0
   );
 
@@ -268,9 +277,9 @@ export function App() {
     reportId: string,
     decision: "resolved" | "dismissed"
   ) => {
-    if (isLive) {
+    if (isLive && session) {
       try {
-        await resolveReportRemote(reportId, decision);
+        await resolveReportRemote(reportId, decision, session.uid);
       } catch (err) {
         showToast(
           err instanceof Error ? `Lỗi cập nhật báo cáo: ${err.message}` : "Không thể xử lý báo cáo."
@@ -297,6 +306,42 @@ export function App() {
     );
   };
 
+  const handleResolveRecipeReport = async (
+    recipeId: string,
+    reportId: string,
+    decision: "resolved" | "dismissed"
+  ) => {
+    if (isLive && session) {
+      try {
+        await resolveRecipeReportRemote(reportId, decision, session.uid);
+      } catch (err) {
+        showToast(
+          err instanceof Error
+            ? `Lỗi cập nhật báo cáo công thức: ${err.message}`
+            : "Không thể xử lý báo cáo công thức."
+        );
+        return;
+      }
+    }
+    setRecipes((prev) =>
+      prev.map((r) =>
+        r.id === recipeId
+          ? {
+              ...r,
+              reports: r.reports.map((rep) =>
+                rep.id === reportId ? { ...rep, status: decision } : rep
+              ),
+            }
+          : r
+      )
+    );
+    showToast(
+      decision === "resolved"
+        ? "Đã đánh dấu báo cáo công thức là đã xử lý."
+        : "Đã từ chối báo cáo công thức."
+    );
+  };
+
   const handleOpenCooksnapReport = (postId: string) => {
     setJumpPostId(postId);
     setActiveTab("cooksnaps");
@@ -314,6 +359,7 @@ export function App() {
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         pendingReportsCount={pendingReportsCount}
+        pendingRecipeReportsCount={pendingRecipeReportsCount}
         adminEmail={session.email}
         onLogout={handleLogout}
       />
@@ -384,6 +430,9 @@ export function App() {
                 void handleToggleRecipeStatus(id, hide, reason)
               }
               onDeleteRecipe={(id) => void handleDeleteRecipe(id)}
+              onResolveRecipeReport={(recipeId, reportId, decision) =>
+                void handleResolveRecipeReport(recipeId, reportId, decision)
+              }
             />
           )}
           {activeTab === "cooksnaps" && (

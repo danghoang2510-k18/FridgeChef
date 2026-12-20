@@ -16,7 +16,6 @@ import {
   orderBy,
   query,
   serverTimestamp,
-  setDoc,
   updateDoc,
 } from "firebase/firestore";
 import { getFirebaseAuth, getNamedFirestore } from "../lib/firebase";
@@ -168,12 +167,10 @@ export async function fetchAllAdminData(): Promise<{
 }> {
   const db = getNamedFirestore();
 
-  const [profilesSnap, locksSnap, recipesSnap, ratingsSnap, postsSnap, reportsSnap] =
+  const [usersSnap, recipesSnap, postsSnap, reportsSnap, recipeReportsSnap] =
     await Promise.all([
-      getDocs(query(collection(db, "public_profiles"), limit(200))),
-      getDocs(collection(db, "admin_user_locks")),
+      getDocs(query(collection(db, "users"), limit(200))),
       getDocs(query(collection(db, "public_recipes"), limit(200))),
-      getDocs(query(collection(db, "recipe_ratings"), limit(300))),
       getDocs(
         query(
           collection(db, "community_posts"),
@@ -182,36 +179,21 @@ export async function fetchAllAdminData(): Promise<{
         )
       ),
       getDocs(query(collection(db, "community_reports"), limit(200))),
+      getDocs(query(collection(db, "recipe_reports"), limit(200))),
     ]);
 
-  const lockMap = new Map<string, { locked: boolean; reason: string }>();
-  locksSnap.docs.forEach((d) => {
+  const mapReportDoc = (
+    d: (typeof reportsSnap.docs)[number]
+  ): { rep: CooksnapReport; targetId: string; ownerId: string } => {
     const data = d.data();
-    lockMap.set(d.id, {
-      locked: Boolean(data.locked),
-      reason: String(data.reason ?? ""),
-    });
-  });
-
-  const ratingMap = new Map<string, { sum: number; count: number }>();
-  ratingsSnap.docs.forEach((d) => {
-    const data = d.data();
-    ratingMap.set(d.id, {
-      sum: Number(data.sum ?? 0),
-      count: Number(data.count ?? 0),
-    });
-  });
-
-  const reportsByPost = new Map<string, CooksnapReport[]>();
-  const reportCountByOwner = new Map<string, number>();
-  reportsSnap.docs.forEach((d) => {
-    const data = d.data();
-    const postId = String(data.postId ?? "");
-    const postOwnerId = String(data.postOwnerId ?? "");
+    const targetId = String(data.postId ?? data.recipeId ?? "");
+    const ownerId = String(data.postOwnerId ?? data.recipeOwnerId ?? "");
     const status =
-      data.status === "resolved" || data.status === "dismissed"
-        ? data.status
-        : "pending";
+      data.status === "resolved"
+        ? "resolved"
+        : data.status === "rejected" || data.status === "dismissed"
+          ? "dismissed"
+          : "pending";
     const rep: CooksnapReport = {
       id: d.id,
       reporterUid: String(data.userId ?? ""),
@@ -222,14 +204,30 @@ export async function fetchAllAdminData(): Promise<{
       status,
       createdAt: formatTs(data.createdAt),
     };
-    const arr = reportsByPost.get(postId) ?? [];
+    return { rep, targetId, ownerId };
+  };
+
+  const reportsByPost = new Map<string, CooksnapReport[]>();
+  const reportsByRecipe = new Map<string, CooksnapReport[]>();
+  const reportCountByOwner = new Map<string, number>();
+
+  reportsSnap.docs.forEach((d) => {
+    const { rep, targetId, ownerId } = mapReportDoc(d);
+    const arr = reportsByPost.get(targetId) ?? [];
     arr.push(rep);
-    reportsByPost.set(postId, arr);
-    if (postOwnerId) {
-      reportCountByOwner.set(
-        postOwnerId,
-        (reportCountByOwner.get(postOwnerId) ?? 0) + 1
-      );
+    reportsByPost.set(targetId, arr);
+    if (ownerId) {
+      reportCountByOwner.set(ownerId, (reportCountByOwner.get(ownerId) ?? 0) + 1);
+    }
+  });
+
+  recipeReportsSnap.docs.forEach((d) => {
+    const { rep, targetId, ownerId } = mapReportDoc(d);
+    const arr = reportsByRecipe.get(targetId) ?? [];
+    arr.push(rep);
+    reportsByRecipe.set(targetId, arr);
+    if (ownerId) {
+      reportCountByOwner.set(ownerId, (reportCountByOwner.get(ownerId) ?? 0) + 1);
     }
   });
 
@@ -241,18 +239,27 @@ export async function fetchAllAdminData(): Promise<{
       ownerUid,
       (recipesCountByOwner.get(ownerUid) ?? 0) + 1
     );
-    const rating = ratingMap.get(d.id) ?? { sum: 0, count: 0 };
+    const avgRating = Number(data.rating ?? 0);
+    const ratingSum = avgRating > 0 ? avgRating : 0;
+    const ratingCount = avgRating > 0 ? 1 : 0;
     const cat = String(data.category ?? "Món mặn");
     const allowedCats = [
       "Món mặn",
-      "Canh & Lẩu",
+      "Món chay",
       "Món xào",
-      "Bữa sáng",
-      "Ăn vặt",
+      "Món canh",
+      "Món tráng miệng",
     ] as const;
+    const legacyCategoryMap: Record<string, AdminRecipe["category"]> = {
+      "Canh & Lẩu": "Món canh",
+      Healthy: "Món chay",
+      Chay: "Món chay",
+      "Ăn vặt": "Món tráng miệng",
+      "Tráng miệng": "Món tráng miệng",
+    };
     const category = allowedCats.includes(cat as (typeof allowedCats)[number])
       ? (cat as AdminRecipe["category"])
-      : "Món mặn";
+      : (legacyCategoryMap[cat] ?? "Món mặn");
     const src = String(data.source ?? "user");
     const source: AdminRecipe["source"] =
       src === "ai" || src === "catalog" ? src : "user";
@@ -275,8 +282,8 @@ export async function fetchAllAdminData(): Promise<{
       calories: Number(data.calories ?? 0),
       source,
       status: "public",
-      ratingSum: rating.sum,
-      ratingCount: rating.count,
+      ratingSum,
+      ratingCount,
       imageTint: "#F7DFCE",
       imageTag: source === "ai" ? "Gợi ý AI" : source === "catalog" ? "Catalog" : "Công khai",
       imageKey: data.imageKey ? String(data.imageKey) : undefined,
@@ -297,6 +304,7 @@ export async function fetchAllAdminData(): Promise<{
             tip: s.tip ? String(s.tip) : undefined,
           }))
         : [],
+      reports: reportsByRecipe.get(d.id) ?? [],
       updatedAt: formatTs(data.updatedAt),
     };
   });
@@ -333,10 +341,10 @@ export async function fetchAllAdminData(): Promise<{
     };
   });
 
-  const users: AdminUser[] = profilesSnap.docs.map((d) => {
+  const users: AdminUser[] = usersSnap.docs.map((d) => {
     const data = d.data();
     const displayName = String(data.displayName ?? "Người dùng");
-    const lock = lockMap.get(d.id);
+    const isBanned = data.banned === true;
     return {
       uid: d.id,
       displayName,
@@ -349,9 +357,11 @@ export async function fetchAllAdminData(): Promise<{
       publicRecipesCount: recipesCountByOwner.get(d.id) ?? 0,
       cooksnapsCount: postsCountByOwner.get(d.id) ?? 0,
       reportsAgainstCount: reportCountByOwner.get(d.id) ?? 0,
-      status: lock?.locked ? "locked" : "active",
-      lockReason: lock?.locked ? lock.reason : undefined,
-      createdAt: formatTs(data.updatedAt),
+      status: isBanned ? "locked" : "active",
+      lockReason: isBanned
+        ? "Tài khoản đã bị khóa bởi quản trị viên."
+        : undefined,
+      createdAt: formatTs(data.createdAt ?? data.updatedAt),
       lastActiveAt: formatTs(data.updatedAt) || "—",
     };
   });
@@ -387,21 +397,11 @@ export async function fetchAllAdminData(): Promise<{
 export async function setUserLockRemote(
   uid: string,
   lock: boolean,
-  reason: string,
-  adminUid: string
+  _reason: string,
+  _adminUid: string
 ): Promise<void> {
   const db = getNamedFirestore();
-  const ref = doc(db, "admin_user_locks", uid);
-  if (lock) {
-    await setDoc(ref, {
-      locked: true,
-      reason: (reason || "Vi phạm quy định cộng đồng.").slice(0, 300),
-      updatedAt: serverTimestamp(),
-      updatedBy: adminUid,
-    });
-  } else {
-    await deleteDoc(ref);
-  }
+  await updateDoc(doc(db, "users", uid), { banned: lock });
 }
 
 export async function deleteRecipeRemote(publicRecipeId: string): Promise<void> {
@@ -424,8 +424,30 @@ export async function deleteCommentRemote(
 
 export async function resolveReportRemote(
   reportId: string,
-  status: "resolved" | "dismissed"
+  status: "resolved" | "dismissed",
+  adminUid: string
 ): Promise<void> {
   const db = getNamedFirestore();
-  await updateDoc(doc(db, "community_reports", reportId), { status });
+  const firestoreStatus = status === "dismissed" ? "rejected" : "resolved";
+  await updateDoc(doc(db, "community_reports", reportId), {
+    status: firestoreStatus,
+    handledBy: adminUid,
+    handledAt: serverTimestamp(),
+    adminNote: "",
+  });
+}
+
+export async function resolveRecipeReportRemote(
+  reportId: string,
+  status: "resolved" | "dismissed",
+  adminUid: string
+): Promise<void> {
+  const db = getNamedFirestore();
+  const firestoreStatus = status === "dismissed" ? "rejected" : "resolved";
+  await updateDoc(doc(db, "recipe_reports", reportId), {
+    status: firestoreStatus,
+    handledBy: adminUid,
+    handledAt: serverTimestamp(),
+    adminNote: "",
+  });
 }

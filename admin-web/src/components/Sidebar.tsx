@@ -12,6 +12,7 @@ interface SidebarProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   pendingReportsCount: number;
+  pendingRecipeReportsCount: number;
   adminEmail: string;
   onLogout: () => void;
 }
@@ -27,6 +28,7 @@ export function Sidebar({
   activeTab,
   onSelectTab,
   pendingReportsCount,
+  pendingRecipeReportsCount,
   adminEmail,
   onLogout,
 }: SidebarProps) {
@@ -61,6 +63,11 @@ export function Sidebar({
                   <Icon className="w-[18px] h-[18px]" />
                   {label}
                 </span>
+                {id === "recipes" && pendingRecipeReportsCount > 0 && (
+                  <span className="min-w-[22px] h-5 px-1.5 rounded-full bg-[#D9534F] text-white text-[11px] font-bold flex items-center justify-center">
+                    {pendingRecipeReportsCount}
+                  </span>
+                )}
                 {id === "cooksnaps" && pendingReportsCount > 0 && (
                   <span className="min-w-[22px] h-5 px-1.5 rounded-full bg-[#D9534F] text-white text-[11px] font-bold flex items-center justify-center">
                     {pendingReportsCount}

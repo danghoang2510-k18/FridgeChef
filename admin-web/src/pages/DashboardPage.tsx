@@ -48,11 +48,27 @@ export function DashboardPage({
 }: DashboardPageProps) {
   const publicRecipesCount = recipes.filter((r) => r.status === "public").length;
   const visibleCooksnapsCount = cooksnaps.filter((p) => p.status === "visible").length;
-  const pendingReports = cooksnaps.flatMap((post) =>
+  const pendingCooksnapReports = cooksnaps.flatMap((post) =>
     post.reports
       .filter((r) => r.status === "pending")
-      .map((report) => ({ post, report }))
+      .map((report) => ({
+        kind: "cooksnap" as const,
+        targetId: post.id,
+        title: `${post.authorName} — ${post.caption}`,
+        report,
+      }))
   );
+  const pendingRecipeReports = recipes.flatMap((recipe) =>
+    recipe.reports
+      .filter((r) => r.status === "pending")
+      .map((report) => ({
+        kind: "recipe" as const,
+        targetId: recipe.id,
+        title: `Công thức: ${recipe.title}`,
+        report,
+      }))
+  );
+  const pendingReports = [...pendingRecipeReports, ...pendingCooksnapReports];
 
   const avgPhotoKb =
     cooksnaps.length > 0
@@ -213,7 +229,9 @@ export function DashboardPage({
           <div className="flex items-center justify-between gap-3 mb-4">
             <div>
               <h2 className="text-base font-bold text-[#1B1C1C]">Báo cáo mới cần duyệt</h2>
-              <p className="text-xs text-[#777777] mt-0.5">Từ collection community_reports</p>
+              <p className="text-xs text-[#777777] mt-0.5">
+                Từ community_reports & recipe_reports
+              </p>
             </div>
             <button
               type="button"
@@ -231,22 +249,26 @@ export function DashboardPage({
             </div>
           ) : (
             <div className="divide-y divide-[#EAE3DC]">
-              {pendingReports.slice(0, 4).map(({ post, report }) => (
+              {pendingReports.slice(0, 5).map(({ kind, targetId, title, report }) => (
                 <div
                   key={report.id}
                   className="py-3.5 flex items-center justify-between gap-4"
                 >
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-[#1B1C1C] truncate">
-                      {post.authorName} — {post.caption}
+                      {title}
                     </p>
                     <p className="text-xs text-[#57423A] mt-0.5 truncate">
-                      Lý do: {report.reason} · Báo bởi {report.reporterName}
+                      {kind === "recipe" ? "Công thức" : "Cooksnap"} · Lý do: {report.reason} · Báo bởi {report.reporterName}
                     </p>
                   </div>
                   <button
                     type="button"
-                    onClick={() => onOpenCooksnapReport(post.id)}
+                    onClick={() =>
+                      kind === "recipe"
+                        ? onNavigate("recipes")
+                        : onOpenCooksnapReport(targetId)
+                    }
                     className="h-8 px-3 rounded-lg bg-[#FFF5EB] border border-[#EAE3DC] text-xs font-semibold text-[#A23F09] hover:bg-[#FFDBCD] shrink-0 cursor-pointer"
                   >
                     Xem & xử lý

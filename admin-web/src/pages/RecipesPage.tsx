@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Clock, Eye, EyeOff, Search, Star, Trash2 } from "lucide-react";
+import { AlertTriangle, Check, Clock, Eye, EyeOff, Search, Star, Trash2, X } from "lucide-react";
 import type { AdminRecipe } from "../types/admin";
 import { DetailDrawer } from "../components/DetailDrawer";
 import { ConfirmModal } from "../components/ConfirmModal";
@@ -10,6 +10,11 @@ interface RecipesPageProps {
   liveMode: boolean;
   onToggleRecipeStatus: (id: string, hide: boolean, reason: string) => void;
   onDeleteRecipe: (id: string) => void;
+  onResolveRecipeReport: (
+    recipeId: string,
+    reportId: string,
+    decision: "resolved" | "dismissed"
+  ) => void;
 }
 
 const SOURCE_LABELS = {
@@ -23,6 +28,7 @@ export function RecipesPage({
   liveMode,
   onToggleRecipeStatus,
   onDeleteRecipe,
+  onResolveRecipeReport,
 }: RecipesPageProps) {
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
@@ -38,7 +44,11 @@ export function RecipesPage({
     return recipes.filter((r) => {
       if (categoryFilter !== "all" && r.category !== categoryFilter) return false;
       if (sourceFilter !== "all" && r.source !== sourceFilter) return false;
-      if (statusFilter !== "all" && r.status !== statusFilter) return false;
+      if (statusFilter === "reported") {
+        if (!r.reports.some((rep) => rep.status === "pending")) return false;
+      } else if (statusFilter !== "all" && r.status !== statusFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         r.title.toLowerCase().includes(q) ||
@@ -73,10 +83,10 @@ export function RecipesPage({
         >
           <option value="all">Mọi danh mục</option>
           <option value="Món mặn">Món mặn</option>
-          <option value="Canh & Lẩu">Canh & Lẩu</option>
+          <option value="Món chay">Món chay</option>
           <option value="Món xào">Món xào</option>
-          <option value="Bữa sáng">Bữa sáng</option>
-          <option value="Ăn vặt">Ăn vặt</option>
+          <option value="Món canh">Món canh</option>
+          <option value="Món tráng miệng">Món tráng miệng</option>
         </select>
 
         <select
@@ -98,6 +108,7 @@ export function RecipesPage({
           <option value="all">Mọi trạng thái</option>
           <option value="public">Công khai</option>
           <option value="hidden">Đã ẩn</option>
+          <option value="reported">Có báo cáo chờ xử lý</option>
         </select>
       </div>
 
@@ -161,15 +172,23 @@ export function RecipesPage({
                       </span>
                     </td>
                     <td className="py-3.5 px-4">
-                      {r.status === "public" ? (
-                        <span className="inline-flex px-2.5 py-1 rounded-full text-xs font-semibold bg-[#E7F0E5] text-[#366945]">
-                          Công khai
-                        </span>
-                      ) : (
-                        <span className="inline-flex px-2.5 py-1 rounded-full text-xs font-semibold bg-[#FFDAD6] text-[#D9534F]">
-                          Đã ẩn
-                        </span>
-                      )}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {r.status === "public" ? (
+                          <span className="inline-flex px-2.5 py-1 rounded-full text-xs font-semibold bg-[#E7F0E5] text-[#366945]">
+                            Công khai
+                          </span>
+                        ) : (
+                          <span className="inline-flex px-2.5 py-1 rounded-full text-xs font-semibold bg-[#FFDAD6] text-[#D9534F]">
+                            Đã ẩn
+                          </span>
+                        )}
+                        {r.reports.filter((rep) => rep.status === "pending").length > 0 && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#FFDAD6] text-[#7A1D19]">
+                            <AlertTriangle className="w-3 h-3" />
+                            {r.reports.filter((rep) => rep.status === "pending").length}
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td
                       className="py-3.5 px-4 text-right"
@@ -337,6 +356,76 @@ export function RecipesPage({
                   </div>
                 ))}
               </div>
+            </div>
+
+            <div>
+              <h3 className="text-xs font-bold text-[#57423A] uppercase tracking-wide mb-2">
+                Báo cáo vi phạm ({selected.reports.length})
+              </h3>
+              {selected.reports.length === 0 ? (
+                <p className="text-xs text-[#777777] bg-[#FCF9F8] p-3 rounded-xl border border-[#EAE3DC]">
+                  Chưa có báo cáo nào cho công thức này.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {selected.reports.map((rep) => (
+                    <div
+                      key={rep.id}
+                      className="p-3.5 rounded-xl bg-[#FCF9F8] border border-[#EAE3DC]"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#1B1C1C]">
+                            {rep.reason}
+                          </p>
+                          <p className="text-[11px] text-[#777777] mt-0.5">
+                            Báo bởi {rep.reporterName} · {rep.createdAt}
+                          </p>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                            rep.status === "pending"
+                              ? "bg-[#FFDAD6] text-[#7A1D19]"
+                              : rep.status === "resolved"
+                                ? "bg-[#E7F0E5] text-[#366945]"
+                                : "bg-[#EAE3DC] text-[#57423A]"
+                          }`}
+                        >
+                          {rep.status === "pending"
+                            ? "Chờ xử lý"
+                            : rep.status === "resolved"
+                              ? "Đã xử lý"
+                              : "Từ chối"}
+                        </span>
+                      </div>
+                      {rep.status === "pending" && (
+                        <div className="flex items-center gap-2 mt-2.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onResolveRecipeReport(selected.id, rep.id, "resolved")
+                            }
+                            className="h-7 px-2.5 rounded-lg bg-[#E7F0E5] text-[#366945] text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#D5E6D1] cursor-pointer"
+                          >
+                            <Check className="w-3 h-3" />
+                            Đã xử lý
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onResolveRecipeReport(selected.id, rep.id, "dismissed")
+                            }
+                            className="h-7 px-2.5 rounded-lg bg-white border border-[#EAE3DC] text-[#57423A] text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#F6F3F2] cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                            Từ chối
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </>
         )}

@@ -182,6 +182,7 @@ export const INITIAL_RECIPES: AdminRecipe[] = [
         tip: "Vớt bọt thường xuyên để nước kho trong đẹp.",
       },
     ],
+    reports: [],
     updatedAt: "2026-12-19 19:20",
   },
   {
@@ -191,7 +192,7 @@ export const INITIAL_RECIPES: AdminRecipe[] = [
     ownerName: "BếpAI Catalog",
     title: "Canh chua cá lóc miền Tây",
     story: "Vị chua thanh nhẹ, rau củ giòn ngọt, rất hợp ăn nóng cùng cơm trắng.",
-    category: "Canh & Lẩu",
+    category: "Món canh",
     difficulty: "Trung bình",
     prepMinutes: 20,
     cookMinutes: 25,
@@ -225,6 +226,7 @@ export const INITIAL_RECIPES: AdminRecipe[] = [
         heatLevel: "Lửa nhỏ",
       },
     ],
+    reports: [],
     updatedAt: "2026-12-14 08:00",
   },
   {
@@ -267,6 +269,7 @@ export const INITIAL_RECIPES: AdminRecipe[] = [
         heatLevel: "Lửa lớn",
       },
     ],
+    reports: [],
     updatedAt: "2026-12-19 11:05",
   },
   {
@@ -309,6 +312,7 @@ export const INITIAL_RECIPES: AdminRecipe[] = [
         heatLevel: "Lửa nhỏ",
       },
     ],
+    reports: [],
     updatedAt: "2026-12-18 20:10",
   },
   {
@@ -352,6 +356,7 @@ export const INITIAL_RECIPES: AdminRecipe[] = [
         heatLevel: "Lửa lớn",
       },
     ],
+    reports: [],
     updatedAt: "2026-12-18 14:32",
   },
   {
@@ -361,7 +366,7 @@ export const INITIAL_RECIPES: AdminRecipe[] = [
     ownerName: "Bùi Ngọc Hân",
     title: "Trứng cuộn cà rốt hành lá",
     story: "Bữa sáng nhẹ nhàng đầy màu sắc cho người bận rộn.",
-    category: "Bữa sáng",
+    category: "Món chay",
     difficulty: "Dễ",
     prepMinutes: 5,
     cookMinutes: 7,
@@ -394,6 +399,7 @@ export const INITIAL_RECIPES: AdminRecipe[] = [
         heatLevel: "Lửa nhỏ",
       },
     ],
+    reports: [],
     updatedAt: "2026-12-17 07:45",
   },
   {
@@ -403,7 +409,7 @@ export const INITIAL_RECIPES: AdminRecipe[] = [
     ownerName: "Bếp Giá Rẻ 24h",
     title: "Mì gói trộn [xem link giảm giá]",
     story: "Công thức chứa liên kết quảng cáo bên ngoài, đã bị admin ẩn.",
-    category: "Ăn vặt",
+    category: "Món tráng miệng",
     difficulty: "Dễ",
     prepMinutes: 3,
     cookMinutes: 3,
@@ -426,6 +432,7 @@ export const INITIAL_RECIPES: AdminRecipe[] = [
         heatLevel: "Lửa lớn",
       },
     ],
+    reports: [],
     updatedAt: "2026-12-16 22:15",
   },
   {
@@ -468,6 +475,7 @@ export const INITIAL_RECIPES: AdminRecipe[] = [
         heatLevel: "Lửa vừa",
       },
     ],
+    reports: [],
     updatedAt: "2026-12-16 17:40",
   },
 ];

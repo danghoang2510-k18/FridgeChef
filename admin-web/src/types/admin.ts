@@ -38,6 +38,13 @@ export interface RecipeStepItem {
 export type RecipeSource = "user" | "ai" | "catalog";
 export type RecipeStatus = "public" | "hidden";
 
+export type RecipeCategory =
+  | "Món mặn"
+  | "Món chay"
+  | "Món xào"
+  | "Món canh"
+  | "Món tráng miệng";
+
 export interface AdminRecipe {
   id: string;
   originalRecipeId: string;
@@ -45,7 +52,7 @@ export interface AdminRecipe {
   ownerName: string;
   title: string;
   story: string;
-  category: "Món mặn" | "Canh & Lẩu" | "Món xào" | "Bữa sáng" | "Ăn vặt";
+  category: RecipeCategory;
   difficulty: "Dễ" | "Trung bình" | "Khó";
   prepMinutes: number;
   cookMinutes: number;
@@ -61,6 +68,7 @@ export interface AdminRecipe {
   imageKey?: string;
   ingredients: RecipeIngredientItem[];
   steps: RecipeStepItem[];
+  reports: CooksnapReport[];
   updatedAt: string;
 }
 

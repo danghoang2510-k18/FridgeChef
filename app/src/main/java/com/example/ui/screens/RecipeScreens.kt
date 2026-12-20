@@ -36,6 +36,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -68,12 +70,14 @@ import com.example.data.model.UiState
 import com.example.data.model.UserRecipe
 import com.example.data.model.canManageRecipe
 import com.example.data.model.ratingTarget
+import com.example.data.repository.CatalogData
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import com.example.ui.components.BepCard
 import com.example.ui.components.BepFilterChip
 import com.example.ui.components.BepIcon
 import com.example.ui.components.BepTopBar
+import com.example.ui.components.ChoiceChipRow
 import com.example.ui.components.EmptyState
 import com.example.ui.components.Pill
 import com.example.ui.components.PrimaryButton
@@ -83,7 +87,9 @@ import com.example.ui.components.ScreenPadding
 import com.example.ui.components.SecondaryButton
 import com.example.ui.navigation.AppNavigator
 import com.example.ui.theme.BepColors
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -99,10 +105,12 @@ fun RecipeDetailScreen(nav: AppNavigator) {
     var confirmDelete by remember { mutableStateOf(false) }
     var showVisibility by remember { mutableStateOf(false) }
     var publicChoice by remember { mutableStateOf(false) }
+    var showReport by remember { mutableStateOf(false) }
     val recipe = selected ?: run {
         EmptyState("Chưa chọn công thức.")
         return
     }
+    val canReportRecipe = !recipe.canManageRecipe(vm.uid) && recipe.visibility == "public" && recipe.userId.isNotBlank()
     // Servings reset only when a different recipe is opened (not on favourite toggles).
     var servings by rememberSaveable(recipe.id) { mutableIntStateOf(recipe.servings.coerceAtLeast(1)) }
     val ratio = servings / recipe.servings.coerceAtLeast(1).toFloat()
@@ -129,6 +137,8 @@ fun RecipeDetailScreen(nav: AppNavigator) {
         confirmButton = { TextButton(enabled = !deleting, onClick = { vm.deleteRecipe(recipe) { confirmDelete = false; nav.popBack() } }) { Text(if (deleting) "Đang xóa…" else "Xóa công thức", color = BepColors.Error) } },
         dismissButton = { TextButton(enabled = !deleting, onClick = { confirmDelete = false }) { Text("Hủy") } })
 
+    if (showReport) ReportRecipeDialog(recipe, nav) { showReport = false }
+
     Column(
         Modifier
             .fillMaxSize()
@@ -145,6 +155,10 @@ fun RecipeDetailScreen(nav: AppNavigator) {
                     ) {
                         RoundIconButton(R.drawable.ic_back, "Quay lại", nav::popBack)
                         Spacer(Modifier.weight(1f))
+                        if (canReportRecipe) {
+                            RoundIconButton(R.drawable.ic_flag, "Báo cáo công thức", { showReport = true })
+                            Spacer(Modifier.width(8.dp))
+                        }
                         Box {
                             RoundIconButton(R.drawable.ic_recipe_settings, "Tùy chọn công thức", { menuOpen = true })
                             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false },
@@ -159,6 +173,10 @@ fun RecipeDetailScreen(nav: AppNavigator) {
                                 }
                                 DropdownMenuItem(text = { Text(if (recipe.favorite) "Loại khỏi Đã lưu" else "Lưu vào danh sách") }, enabled = !deleting,
                                     onClick = { menuOpen = false; vm.toggleFavorite(recipe) })
+                                if (canReportRecipe) {
+                                    DropdownMenuItem(text = { Text("Báo cáo công thức", color = BepColors.Error) }, enabled = !deleting,
+                                        onClick = { menuOpen = false; showReport = true })
+                                }
                             }
                         }
                     }
@@ -179,9 +197,18 @@ fun RecipeDetailScreen(nav: AppNavigator) {
                     Text(recipe.title, style = MaterialTheme.typography.headlineSmall)
                     Spacer(Modifier.height(4.dp))
                     val authorId = recipe.takeIf { it.source == "user" }?.ratingTarget()?.ownerId?.takeIf { it.isNotBlank() }
-                    Text(if (recipe.source == "catalog") "Công thức biên soạn sẵn • ${recipe.authorName}" else "Bởi ${recipe.authorName}",
-                        color = if (authorId != null) BepColors.Primary else BepColors.TextSecondary, style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.clickable(enabled = authorId != null) { authorId?.let { nav.openAuthor(it, recipe.authorName) } })
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (recipe.source == "catalog") "Công thức biên soạn sẵn • ${recipe.authorName}" else "Bởi ${recipe.authorName}",
+                            color = if (authorId != null) BepColors.Primary else BepColors.TextSecondary, style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f).clickable(enabled = authorId != null) { authorId?.let { nav.openAuthor(it, recipe.authorName) } })
+                        if (canReportRecipe) {
+                            TextButton(onClick = { showReport = true }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                                BepIcon(R.drawable.ic_flag, null, Modifier.size(16.dp), tint = BepColors.Error)
+                                Spacer(Modifier.width(4.dp))
+                                Text("Báo cáo", color = BepColors.Error, style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
                     RecipeRatingSection(recipe, vm)
                     Spacer(Modifier.height(10.dp))
                     if (recipe.story.isNotBlank()) Text(
@@ -541,6 +568,12 @@ fun CreateRecipeScreen(nav: AppNavigator) {
     var prep by rememberSaveable { mutableStateOf((edit?.prepMinutes ?: 10).toString()) }
     var cook by rememberSaveable { mutableStateOf((edit?.cookMinutes ?: 20).toString()) }
     var servings by rememberSaveable { mutableStateOf((edit?.servings ?: 2).toString()) }
+    var category by rememberSaveable {
+        mutableStateOf(
+            edit?.category?.takeIf { it in CatalogData.recipeCategories }
+                ?: CatalogData.recipeCategories.first()
+        )
+    }
     var difficulty by rememberSaveable { mutableStateOf(edit?.difficulty ?: "Dễ") }
     var ingredientRows by rememberSaveable(stateSaver = IngredientRowsSaver) { mutableStateOf(edit?.ingredients?.map { IngredientEditorRow(name = it.name, amount = it.amount, unit = it.unit) }?.ifEmpty { listOf(IngredientEditorRow()) } ?: listOf(IngredientEditorRow())) }
     var stepRows by rememberSaveable(stateSaver = StepRowsSaver) { mutableStateOf(edit?.steps?.map { StepEditorRow(title = it.title, instruction = it.instruction, durationSeconds = it.durationSeconds.toString(), heatLevel = it.heatLevel, tip = it.tip) }?.ifEmpty { listOf(StepEditorRow()) } ?: listOf(StepEditorRow())) }
@@ -564,6 +597,9 @@ fun CreateRecipeScreen(nav: AppNavigator) {
         cook = draft.cookMinutes.toString()
         servings = draft.servings.toString()
         tip = draft.aiTip
+        if (draft.category in CatalogData.recipeCategories) {
+            category = draft.category
+        }
         difficulty = draft.normalizedDifficulty()
         ingredientRows = draft.ingredients.map { IngredientEditorRow(name = it.name, amount = it.amount, unit = it.unit) }
             .ifEmpty { listOf(IngredientEditorRow()) }
@@ -597,7 +633,7 @@ fun CreateRecipeScreen(nav: AppNavigator) {
             userId = edit?.userId.orEmpty(),
             title = cleanTitle,
             story = story.trim(),
-            category = edit?.category ?: "Món mặn",
+            category = category,
             difficulty = difficulty,
             prepMinutes = prep.toIntOrNull()?.coerceIn(0, 600) ?: 10,
             cookMinutes = cook.toIntOrNull()?.coerceIn(0, 600) ?: 20,
@@ -678,6 +714,8 @@ fun CreateRecipeScreen(nav: AppNavigator) {
                 FormField(cook, { cook = it.filter(Char::isDigit) }, "Nấu (phút)", Modifier.weight(1f), numeric = true)
                 FormField(servings, { servings = it.filter(Char::isDigit) }, "Khẩu phần", Modifier.weight(1f), numeric = true)
             }
+            Text("Danh mục món", style = MaterialTheme.typography.titleSmall)
+            ChoiceChipRow(CatalogData.recipeCategories, category, { category = it })
             Text("Độ khó", style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Dễ", "Trung bình", "Khó").forEach { d ->
@@ -725,5 +763,65 @@ private fun FormField(
         shape = RoundedCornerShape(14.dp),
         keyboardOptions = if (numeric) KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number) else KeyboardOptions.Default,
         modifier = modifier
+    )
+}
+
+@Composable
+private fun ReportRecipeDialog(recipe: UserRecipe, nav: AppNavigator, onDismiss: () -> Unit) {
+    val reasons = listOf(
+        "spam" to "Spam hoặc quảng cáo",
+        "inappropriate" to "Nội dung không phù hợp",
+        "misinformation" to "Thông tin sai lệch",
+        "harassment" to "Quấy rối hoặc xúc phạm",
+        "other" to "Lý do khác"
+    )
+    var reason by remember { mutableStateOf(reasons.first().first) }
+    var details by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Báo cáo công thức") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                reasons.forEach { (id, label) ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable(enabled = !busy) { reason = id },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = reason == id, onClick = { reason = id }, enabled = !busy)
+                        Text(label)
+                    }
+                }
+                OutlinedTextField(
+                    value = details,
+                    onValueChange = { details = it.take(500) },
+                    enabled = !busy,
+                    label = { Text("Chi tiết (tùy chọn)") },
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                error?.let { Text(it, color = BepColors.Error, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy, onClick = {
+                busy = true
+                scope.launch {
+                    try {
+                        nav.social.reportRecipe(recipe, reason, details)
+                        onDismiss()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        error = "Không gửi được báo cáo. Hãy thử lại."
+                    } finally {
+                        busy = false
+                    }
+                }
+            }) { Text(if (busy) "Đang gửi…" else "Gửi báo cáo") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Hủy") } }
     )
 }
