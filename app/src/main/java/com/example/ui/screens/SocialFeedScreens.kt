@@ -134,15 +134,21 @@ internal fun SocialPostCard(post: CommunityPost, nav: AppNavigator, modifier: Mo
             }, modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp)) { Text("Công thức: ${post.recipeTitle}", modifier = Modifier.fillMaxWidth()) }
             if (post.likesCount > 0) Text("${post.likesCount} lượt thích", style = MaterialTheme.typography.bodySmall, color = BepColors.TextSecondary, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             HorizontalDivider(color = BepColors.SurfaceContainerLow)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                TextButton(enabled = !disabled, onClick = { nav.social.like(post) }, modifier = Modifier.weight(1f)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                TextButton(enabled = !disabled, onClick = { nav.social.like(post) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) {
                     BepIcon(if (post.liked) R.drawable.ic_heart_filled else R.drawable.ic_heart_outline, null, Modifier.size(18.dp), tint = if (post.liked) BepColors.Error else BepColors.TextSecondary)
-                    Spacer(Modifier.width(6.dp)); Text("Thích", color = if (post.liked) BepColors.Error else BepColors.TextSecondary)
+                    Spacer(Modifier.width(4.dp)); Text("Thích", maxLines = 1, color = if (post.liked) BepColors.Error else BepColors.TextSecondary)
                 }
-                if (showCommentAction) TextButton(onClick = { nav.openPost(post.id) }, modifier = Modifier.weight(1f)) { Text("Bình luận", color = BepColors.TextSecondary) }
-                TextButton(enabled = !disabled, onClick = { nav.social.save(post) }, modifier = Modifier.weight(1f)) {
+                if (showCommentAction) TextButton(onClick = { nav.openPost(post.id) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) { Text("Bình luận", maxLines = 1, color = BepColors.TextSecondary) }
+                TextButton(enabled = !disabled, onClick = { nav.social.save(post) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) {
                     BepIcon(R.drawable.ic_bookmark, null, Modifier.size(18.dp), tint = if (post.bookmarked) BepColors.Primary else BepColors.TextSecondary)
-                    Spacer(Modifier.width(6.dp)); Text(if (post.bookmarked) "Đã lưu" else "Lưu", color = if (post.bookmarked) BepColors.Primary else BepColors.TextSecondary)
+                    Spacer(Modifier.width(4.dp)); Text(if (post.bookmarked) "Đã lưu" else "Lưu", maxLines = 1, color = if (post.bookmarked) BepColors.Primary else BepColors.TextSecondary)
+                }
+                if (!mine) {
+                    TextButton(enabled = !disabled, onClick = { report = true }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp)) {
+                        BepIcon(R.drawable.ic_flag, "Báo cáo bài viết", Modifier.size(18.dp), tint = BepColors.Error)
+                        Spacer(Modifier.width(4.dp)); Text("Báo cáo", maxLines = 1, color = BepColors.Error)
+                    }
                 }
             }
         }

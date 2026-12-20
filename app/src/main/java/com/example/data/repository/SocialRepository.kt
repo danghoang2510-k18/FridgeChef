@@ -120,6 +120,23 @@ class SocialRepository(context: Context, private val uid: String) : SocialFeedSo
             }
         }.await()
     }
+    suspend fun reportRecipe(publicRecipeId: String, reason: String, details: String): Boolean {
+        require(reason in setOf("spam", "inappropriate", "misinformation", "harassment", "other"))
+        val report = db.collection("recipe_reports").document("${uid}_$publicRecipeId")
+        return db.runTransaction { tx ->
+            val old = tx.get(report)
+            if (old.exists()) false else {
+                val recipe = tx.get(db.collection("public_recipes").document(publicRecipeId))
+                val owner = requireNotNull(recipe.getString("userId")) { "Công thức không còn tồn tại." }
+                require(owner != uid)
+                tx.set(report, mapOf("userId" to uid, "recipeId" to publicRecipeId, "recipeOwnerId" to owner,
+                    "reason" to reason, "details" to details.trim().take(500), "status" to "pending",
+                    "titleSnapshot" to recipe.getString("title").orEmpty(), "imageSnapshot" to recipe.getString("imageKey").orEmpty(),
+                    "createdAt" to FieldValue.serverTimestamp()))
+                true
+            }
+        }.await()
+    }
 }
 
 data class FeedState(val posts: List<CommunityPost> = emptyList(), val loading: Boolean = false, val initialized: Boolean = false,

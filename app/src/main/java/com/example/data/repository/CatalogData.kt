@@ -10,14 +10,15 @@ import com.example.data.model.UserRecipe
 
 object CatalogData {
 
-    val featuredCategories = listOf(
-        "Tất cả",
+    val recipeCategories = listOf(
         "Món mặn",
-        "Canh & Lẩu",
+        "Món chay",
         "Món xào",
-        "Dưới 20 phút",
-        "Healthy"
+        "Món canh",
+        "Món tráng miệng"
     )
+
+    val featuredCategories = listOf("Tất cả") + recipeCategories
 
     val quickScanIngredients = listOf(
         "Thịt ba chỉ",
@@ -90,7 +91,7 @@ object CatalogData {
             id = "catalog_canh_chua",
             title = "Canh Chua Cá Lóc Miền Tây",
             story = "Tô canh thanh mát chuẩn vị Nam Bộ với vị chua dịu của me, thơm lừng ngò ôm, bạc hà và thịt cá lóc ngọt chắc.",
-            category = "Canh & Lẩu",
+            category = "Món canh",
             difficulty = "Dễ",
             prepMinutes = 15,
             cookMinutes = 20,
@@ -116,13 +117,13 @@ object CatalogData {
                 RecipeStep(2, "Nấu cá lóc", "Thả nhẹ từng lát cá lóc vào nồi nước đang sôi, không khuấy mạnh tay để cá không bị nát, nấu khoảng 6 phút.", 360, "Lửa vừa", "Hớt sạch bọt để nước canh trong vắt."),
                 RecipeStep(3, "Hoàn thiện rau thơm", "Cho đậu bắp, bạc hà vào nấu 2 phút, cuối cùng cho giá đỗ và rau thơm vào rồi tắt bếp ngay.", 180, "Lửa vừa", "Giữ giá đỗ giòn sần sật bằng cách cho sau cùng.")
             ),
-            tags = listOf("Canh & Lẩu", "Thanh mát", "Miền Tây")
+            tags = listOf("Món canh", "Thanh mát", "Miền Tây")
         ),
         UserRecipe(
             id = "catalog_trung_ca_chua",
             title = "Trứng Bác Cà Chua Hành Lá 10 Phút",
             story = "Món cứu nguy bữa tối bận rộn: trứng mềm mịn béo ngậy hòa quyện sốt cà chua sánh đỏ, ăn kèm cơm trắng nóng hổi.",
-            category = "Dưới 20 phút",
+            category = "Món mặn",
             difficulty = "Dễ",
             prepMinutes = 5,
             cookMinutes = 8,
@@ -215,7 +216,7 @@ object CatalogData {
             id = "catalog_ca_kho_to",
             title = "Mâm Cơm Cá Kho Tộ Đậm Đà",
             story = "Nồi cá kho tộ kẹo sệt thơm mùi tiêu xanh và nước màu, món ăn gắn kết mọi thành viên bên mâm cơm tối.",
-            category = "Healthy",
+            category = "Món mặn",
             difficulty = "Trung bình",
             prepMinutes = 15,
             cookMinutes = 30,

@@ -272,6 +272,28 @@ service cloud.firestore {
         incoming().imageSnapshot == get(postPath(incoming().postId)).data.get('imageKey', '') && incoming().createdAt == request.time;
     }
 
+    match /recipe_reports/{reportId} {
+      allow get: if (isSignedIn() && !isBanned() && isValidId(reportId) && reportId.matches('^' + request.auth.uid + '_.*')) || isAdmin();
+      allow list: if isAdmin();
+      // Admin chỉ được đổi trạng thái báo cáo, không sửa nội dung người báo cáo viết
+      allow update: if isAdmin() &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'handledBy', 'handledAt', 'adminNote']) &&
+          incoming().status in ['pending', 'resolved', 'rejected'] &&
+          incoming().handledBy == request.auth.uid && incoming().handledAt == request.time;
+      allow delete: if isAdmin();
+      allow create: if isSignedIn() && !isBanned() && isValidId(reportId) &&
+        incoming().keys().hasOnly(['userId', 'recipeId', 'recipeOwnerId', 'reason', 'details', 'status', 'titleSnapshot', 'imageSnapshot', 'createdAt']) &&
+        incoming().userId == request.auth.uid && isValidId(incoming().recipeId) && reportId == request.auth.uid + '_' + incoming().recipeId &&
+        exists(/databases/$(database)/documents/public_recipes/$(incoming().recipeId)) &&
+        incoming().recipeOwnerId == get(/databases/$(database)/documents/public_recipes/$(incoming().recipeId)).data.userId &&
+        incoming().recipeOwnerId != request.auth.uid &&
+        incoming().reason in ['spam', 'inappropriate', 'misinformation', 'harassment', 'other'] && incoming().status == 'pending' &&
+        incoming().details is string && incoming().details.size() <= 500 &&
+        incoming().titleSnapshot == get(/databases/$(database)/documents/public_recipes/$(incoming().recipeId)).data.title &&
+        incoming().imageSnapshot == get(/databases/$(database)/documents/public_recipes/$(incoming().recipeId)).data.get('imageKey', '') &&
+        incoming().createdAt == request.time;
+    }
+
     function ratingStatsPath(key) {
       return /databases/$(database)/documents/recipe_ratings/$(key);
     }
