@@ -24,6 +24,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
@@ -56,6 +58,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -79,6 +82,8 @@ import com.example.ui.screens.ConfirmIngredientsScreen
 import com.example.ui.screens.CreateRecipeScreen
 import com.example.ui.screens.CooksnapComposer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.UiState
+import com.example.ui.screens.AdminScreen
 import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LiveCookingScreen
@@ -187,6 +192,21 @@ private fun SignedInApp(vm: BepViewModel, showMessage: (String) -> Unit, onSignO
     val social: com.example.ui.viewmodel.SocialViewModel = viewModel(key = "social_${vm.uid}", factory = com.example.ui.viewmodel.SocialViewModelFactory(vm.getApplication(), vm.uid))
     LaunchedEffect(social) { social.messages.collect { showMessage(it) } }
     val navigator = remember(navController, vm, social) { AppNavigator(navController, vm, social, showMessage, onSignOut) }
+    val profile by vm.profileState.collectAsStateWithLifecycle()
+    if ((profile as? UiState.Success)?.data?.banned == true) {
+        Column(
+            Modifier.fillMaxSize().padding(32.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("Tài khoản đã bị khóa", style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(8.dp))
+            Text("Tài khoản này đã bị quản trị viên khóa do vi phạm quy định cộng đồng.", textAlign = TextAlign.Center)
+            Spacer(Modifier.height(16.dp))
+            TextButton(onClick = onSignOut) { Text("Đăng xuất") }
+        }
+        return
+    }
     LaunchedEffect(pendingPostId) {
         pendingPostId?.let {
             if (it.matches(Regex("^[a-zA-Z0-9_-]{1,128}$"))) navigator.openPost(it)
@@ -236,6 +256,7 @@ private fun SignedInApp(vm: BepViewModel, showMessage: (String) -> Unit, onSignO
             composable(Routes.LIVE_COOKING) { LiveCookingScreen(navigator) }
             composable(Routes.CREATE_RECIPE) { CreateRecipeScreen(navigator) }
             composable(Routes.NOTIFICATIONS) { NotificationsScreen(navigator) }
+            composable(Routes.ADMIN) { AdminScreen(navigator) }
         }
         // Bottom bar only on root tabs, as before.
         if (currentTab != null) {
@@ -249,7 +270,12 @@ private fun BottomBar(current: MainTab, onSelect: (MainTab) -> Unit) {
     // The Surface's top edge bulges up around the raised button, so border and shadow hug it.
     // The button lives inside the Surface (it fits within the bump): as a sibling, the elevated Surface would draw over it.
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        // Only the flat part takes layout space; the bump overlaps the screen above, so no empty strip beside it.
+        modifier = Modifier.fillMaxWidth().layout { measurable, constraints ->
+            val p = measurable.measure(constraints)
+            val rise = HumpRise.roundToPx()
+            layout(p.width, p.height - rise) { p.place(0, -rise) }
+        },
         shape = BottomBarHumpShape,
         color = Color.White,
         border = BorderStroke(1.dp, BepColors.BorderSubtle),

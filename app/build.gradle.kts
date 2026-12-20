@@ -1,4 +1,5 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.util.Properties
 
 plugins {
   alias(libs.plugins.android.application)
@@ -6,6 +7,16 @@ plugins {
   // alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.secrets)
   alias(libs.plugins.google.services)
+}
+
+// App Check debug token shared by the team. Put `appcheck.debugToken=<uuid>` in local.properties
+// (never committed) or set env APPCHECK_DEBUG_TOKEN. Only debug builds get it; release stays empty.
+val appCheckDebugToken: String = run {
+  val props = Properties()
+  rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { props.load(it) }
+  val raw = (props.getProperty("appcheck.debugToken") ?: System.getenv("APPCHECK_DEBUG_TOKEN") ?: "").trim()
+  if (raw.isEmpty() || raw.matches(Regex("^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"))) raw
+  else { logger.warn("appcheck.debugToken is not a UUID, ignoring it"); "" }
 }
 
 android {
@@ -48,11 +59,13 @@ android {
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("release")
+      buildConfigField("String", "APP_CHECK_DEBUG_TOKEN", "\"\"")
     }
     debug {
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
+      buildConfigField("String", "APP_CHECK_DEBUG_TOKEN", "\"$appCheckDebugToken\"")
     }
   }
   compileOptions {

@@ -137,10 +137,24 @@ Nếu dùng Firebase project riêng:
 2. Tải `google-services.json` đặt vào `app/`. Bật **Google** và **Email/Password** trong Authentication.
 3. Tạo Firestore database; cập nhật ID database trong `app/src/main/res/values/firebase_applet_config.xml` và `firebase.json` cho trùng nhau. Code hiện dùng named database, không tự chuyển sang `(default)`.
 4. Triển khai `firestore.rules` và các composite index trong `firestore.indexes.json` vào đúng database. Chờ index ở trạng thái **Enabled**.
-5. Cấu hình App Check cho app. Bản debug dùng Debug Provider: mở app, lấy token debug từ Logcat và đăng ký trong Firebase Console → App Check → Manage debug tokens. Giữ token ở máy phát triển.
+5. Cấu hình App Check cho app. Bản debug dùng Debug Provider với **một token cố định dùng chung cho cả nhóm** (xem mục bên dưới), nên không phải đăng ký lại mỗi khi đổi máy hay cài lại app.
 6. Bật/cấu hình Firebase AI Logic để gọi Gemini trong project. Tên model được khai báo ở `MODEL_NAME` trong `BepAiRepository.kt`; kiểm tra model đó có được project hỗ trợ khi dùng cấu hình Firebase mới.
 
 Luồng email/mật khẩu yêu cầu xác minh email trước khi vào app và truy cập dữ liệu được bảo vệ. AI dùng Firebase AI Logic; cấu hình hiện tại không yêu cầu thêm `GEMINI_API_KEY` vào `.env`.
+
+#### Token App Check debug dùng chung
+
+1. Thêm một dòng vào `local.properties` ở thư mục gốc (file này đã bị gitignore, không bao giờ commit):
+
+   ```properties
+   appcheck.debugToken=<token-uuid-của-nhóm>
+   ```
+
+   Token được gửi riêng trong nhóm (tin nhắn riêng), **không** đưa lên Git, không chụp màn hình công khai. Có thể dùng biến môi trường `APPCHECK_DEBUG_TOKEN` thay cho `local.properties` (ví dụ trên CI).
+2. Token chỉ cần đăng ký **một lần** trong Firebase Console → App Check → Apps → `com.bepai.fridgechef` → ⋮ → **Manage debug tokens** → **Add debug token**.
+3. Chỉ bản **debug** được gắn token (qua `BuildConfig.APP_CHECK_DEBUG_TOKEN`); bản **release** luôn để trống, nên APK phát hành không chứa token.
+4. Nếu chưa có dòng trên, app tự sinh token ngẫu nhiên như cũ: tìm `debug token` trong Logcat và đăng ký thủ công.
+5. Đổi token khi bị lộ: xóa token cũ trong Console, tạo một UUID mới, đăng ký nó trong Console rồi gửi cho cả nhóm cập nhật `local.properties`.
 
 ### 4. Build và cài lên thiết bị
 

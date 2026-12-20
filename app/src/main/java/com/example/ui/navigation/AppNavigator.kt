@@ -32,6 +32,8 @@ object Routes {
     const val POST = "post/{postId}"
     const val NOTIFICATIONS = "notifications"
 
+    const val ADMIN = "admin"
+
     // Signed-out graph
     const val AUTH = "auth"
     const val LOGIN = "login"
@@ -80,6 +82,8 @@ class AppNavigator(
     fun openAuthor(id: String, name: String) = push("author/$id?name=${android.net.Uri.encode(name)}")
     fun openPost(postId: String) = push("post/$postId")
     fun openNotifications() = push(Routes.NOTIFICATIONS)
+
+    fun openAdmin() = push(Routes.ADMIN)
 
     fun popBack() {
         navController.popBackStack()

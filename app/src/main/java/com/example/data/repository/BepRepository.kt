@@ -54,6 +54,24 @@ class BepRepository(private val db: FirebaseFirestore) {
     fun observePublicRecipes(): Flow<List<UserRecipe>> = db.collection("public_recipes")
         .orderBy("updatedAt", Query.Direction.DESCENDING).snapshots().map { it.toObjects(UserRecipe::class.java) }
 
+    /** Công thức mẫu từ Firestore; collection trống thì dùng danh sách cũ trong CatalogData. */
+    fun observeCatalogRecipes(): Flow<List<UserRecipe>> =
+        db.collection("catalog_recipes").snapshots().map { snap ->
+            val remote = snap.toObjects(UserRecipe::class.java).map { it.copy(source = "catalog") }
+            remote.ifEmpty { CatalogData.catalogRecipes }
+        }
+
+    /** Admin bấm 1 lần để chép 6 món mẫu lên Firestore. */
+    suspend fun seedCatalogRecipes(): Result<Unit> = try {
+        val uid = requireUserId()
+        val batch = db.batch()
+        CatalogData.catalogRecipes.forEach { recipe ->
+            batch.set(db.collection("catalog_recipes").document(recipe.id), recipe.toCreateMap(uid))
+        }
+        batch.commit().await()
+        Result.success(Unit)
+    } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
     private fun publicRecipeRef(uid: String, recipeId: String) = db.collection("public_recipes").document("${uid}_$recipeId")
 
     private fun publicRecipeMap(recipe: UserRecipe, uid: String, recipeId: String): Map<String, Any> =
