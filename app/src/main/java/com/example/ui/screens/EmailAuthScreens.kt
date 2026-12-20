@@ -64,6 +64,7 @@ fun EmailLoginScreen(onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     val scope = (LocalContext.current.findActivity() as androidx.activity.ComponentActivity).lifecycleScope
+    val context = LocalContext.current
     androidx.activity.compose.BackHandler(enabled = busy) { }
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())) {
         BepTopBar(if (register) "Tạo tài khoản" else "Đăng nhập bằng email", { if (!busy) onBack() })
@@ -87,7 +88,11 @@ fun EmailLoginScreen(onBack: () -> Unit) {
                                 val user = Firebase.auth.createUserWithEmailAndPassword(email.trim(), password).await().user!!
                                 user.updateProfile(userProfileChangeRequest { displayName = name.trim() }).await()
                                 user.sendEmailVerification().await()
-                            } else Firebase.auth.signInWithEmailAndPassword(email.trim(), password).await()
+                            } else {
+                                Firebase.auth.signInWithEmailAndPassword(email.trim(), password).await()
+                                // Links Facebook if the user came here from a "same email" collision.
+                                com.example.util.AuthHelper.linkPendingCredentialIfAny(context)
+                            }
                         } catch (e: CancellationException) { throw e
                         } catch (e: Exception) { error = accountError(e)
                         } finally { busy = false; password = ""; confirm = "" }

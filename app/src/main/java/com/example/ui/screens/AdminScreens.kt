@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -14,17 +15,25 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.model.AdminDayPoint
 import com.example.data.model.AdminMember
 import com.example.data.model.AdminReport
+import com.example.data.model.AdminStats
 import com.example.data.model.AdminUser
 import com.example.data.model.CommunityPost
 import com.example.data.model.UiState
+import com.example.data.model.isPending
 import com.example.data.model.reportReasonLabel
 import com.example.ui.components.BepCard
 import com.example.ui.components.BepTopBar
@@ -42,10 +51,10 @@ import java.util.Locale
 /** Hộp thoại xác nhận dùng chung cho các thao tác không hoàn tác được. */
 private data class AdminConfirm(val title: String, val text: String, val confirmLabel: String, val action: () -> Unit)
 
-private val adminTabs = listOf("Báo cáo", "Bài đăng", "Người dùng", "Quản trị viên")
+private val adminTabs = listOf("Tổng quan", "Báo cáo", "Bài đăng", "Người dùng", "Quản trị viên")
 
 /**
- * Trang quản trị: 4 tab dùng chung một AdminViewModel.
+ * Trang quản trị: 5 tab dùng chung một AdminViewModel.
  * Dữ liệu lắng nghe realtime nên thay đổi từ web admin hiện ngay ở đây và ngược lại.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -61,6 +70,7 @@ fun AdminScreen(nav: AppNavigator) {
     val posts by admin.posts.collectAsStateWithLifecycle()
     val users by admin.users.collectAsStateWithLifecycle()
     val admins by admin.admins.collectAsStateWithLifecycle()
+    val stats by admin.stats.collectAsStateWithLifecycle()
     val busy by admin.busy.collectAsStateWithLifecycle()
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -85,7 +95,7 @@ fun AdminScreen(nav: AppNavigator) {
                 FilterChip(
                     selected = tab == index,
                     onClick = { tab = index },
-                    label = { Text(if (index == 0 && pendingCount > 0) "$title ($pendingCount)" else title) }
+                    label = { Text(if (index == 1 && pendingCount > 0) "$title ($pendingCount)" else title) }
                 )
             }
         }
@@ -97,7 +107,8 @@ fun AdminScreen(nav: AppNavigator) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             when (tab) {
-                0 -> reportsTab(reports, busy, nav,
+                0 -> overviewTab(stats, onOpenTab = { tab = it })
+                1 -> reportsTab(reports, busy, nav,
                     onReject = { r -> admin.resolveReport(r, status = "rejected", deletePost = false) },
                     onDelete = { r ->
                         confirm = AdminConfirm(
@@ -106,14 +117,14 @@ fun AdminScreen(nav: AppNavigator) {
                             "Xóa bài"
                         ) { admin.resolveReport(r, status = "resolved", deletePost = true) }
                     })
-                1 -> postsTab(posts, busy, nav) { post ->
+                2 -> postsTab(posts, busy, nav) { post ->
                     confirm = AdminConfirm(
                         "Xóa bài đăng?",
                         "Bài của ${post.authorName.ifBlank { "người dùng" }} sẽ bị xóa vĩnh viễn.",
                         "Xóa"
                     ) { admin.deletePost(post.id) }
                 }
-                2 -> usersTab(users, admins, busy, myUid, nav,
+                3 -> usersTab(users, admins, busy, myUid, nav,
                     onToggleBan = { u ->
                         val action = if (u.banned) "Mở khóa" else "Khóa"
                         confirm = AdminConfirm(
@@ -152,6 +163,206 @@ fun AdminScreen(nav: AppNavigator) {
                 TextButton(onClick = { confirm = null }) { Text("Hủy", color = BepColors.TextSecondary) }
             }
         )
+    }
+}
+
+// ---------- Tab Tổng quan ----------
+
+private val CooksnapColor = BepColors.Primary
+private val RecipeColor = BepColors.Secondary
+private val CategoryColors = listOf(
+    Color(0xFFA23F09), Color(0xFF366945), Color(0xFF845400), Color(0xFF4F5D75), Color(0xFF8F4F3F)
+)
+
+/** Giống trang Tổng quan của web admin: 4 thẻ số liệu, 2 biểu đồ, báo cáo mới cần duyệt. */
+private fun LazyListScope.overviewTab(state: UiState<AdminStats>, onOpenTab: (Int) -> Unit) {
+    when (state) {
+        is UiState.Success -> {
+            val s = state.data
+            item(key = "ov_kpi") { KpiGrid(s, onOpenTab) }
+            item(key = "ov_growth") { GrowthCard(s.last7Days) }
+            item(key = "ov_category") { CategoryCard(s.categories) }
+            item(key = "ov_reports") { RecentReportsCard(s.recentPending, onOpenTab) }
+        }
+        is UiState.Error -> item { Text(state.message, color = BepColors.Error) }
+        else -> item {
+            Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        }
+    }
+}
+
+@Composable
+private fun KpiGrid(s: AdminStats, onOpenTab: (Int) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            KpiCard(
+                "Tổng người dùng", s.usersCount.toString(),
+                if (s.bannedCount > 0) "${s.bannedCount} tài khoản đang bị khóa" else "Không có tài khoản bị khóa",
+                BepColors.Primary, Modifier.weight(1f)
+            ) { onOpenTab(3) }
+            KpiCard(
+                "Công thức công khai", s.publicRecipesCount.toString(), "Đang hiện ở Khám phá",
+                BepColors.Secondary, Modifier.weight(1f), onClick = null
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            KpiCard(
+                "Bài Cooksnap", if (s.postsCapped) "${s.postsCount}+" else s.postsCount.toString(),
+                if (s.postsCapped) "Chỉ đếm 100 bài mới nhất" else "Trong cộng đồng",
+                BepColors.Tertiary, Modifier.weight(1f)
+            ) { onOpenTab(2) }
+            KpiCard(
+                "Báo cáo chờ xử lý", (s.pendingPostReports + s.pendingRecipeReports).toString(),
+                "${s.pendingPostReports} bài · ${s.pendingRecipeReports} công thức",
+                BepColors.Error, Modifier.weight(1f)
+            ) { onOpenTab(1) }
+        }
+    }
+}
+
+@Composable
+private fun KpiCard(
+    label: String,
+    value: String,
+    note: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)?
+) {
+    BepCard(modifier, onClick = onClick) {
+        Column(Modifier.padding(14.dp)) {
+            Box(Modifier.size(width = 24.dp, height = 4.dp).clip(RoundedCornerShape(50)).background(accent))
+            Spacer(Modifier.height(8.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, color = BepColors.OnSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(note, style = MaterialTheme.typography.labelSmall, color = BepColors.TextSecondary, maxLines = 2)
+        }
+    }
+}
+
+@Composable
+private fun GrowthCard(days: List<AdminDayPoint>) {
+    BepCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text("Nội dung mới 7 ngày gần nhất", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(12.dp))
+            val maxValue = (days.maxOfOrNull { maxOf(it.cooksnaps, it.recipes) } ?: 0).coerceAtLeast(1)
+            Canvas(Modifier.fillMaxWidth().height(150.dp)) {
+                // Đường nền ở đáy biểu đồ
+                drawLine(BepColors.SurfaceContainer, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 2f)
+                if (days.isEmpty()) return@Canvas
+                val slot = size.width / days.size
+                val barWidth = slot * 0.3f
+                val radius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                days.forEachIndexed { i, day ->
+                    val center = i * slot + slot / 2
+                    listOf(day.cooksnaps to CooksnapColor, day.recipes to RecipeColor).forEachIndexed { j, (value, color) ->
+                        if (value == 0) return@forEachIndexed
+                        val h = size.height * value / maxValue
+                        val left = center - barWidth + j * barWidth + 1.dp.toPx()
+                        drawRoundRect(
+                            color = color,
+                            topLeft = Offset(left, size.height - h),
+                            size = Size(barWidth - 2.dp.toPx(), h),
+                            cornerRadius = radius
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth()) {
+                days.forEach {
+                    Text(
+                        it.label, Modifier.weight(1f), textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.labelSmall, color = BepColors.TextSecondary
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                LegendDot(CooksnapColor, "Cooksnap (${days.sumOf { it.cooksnaps }})")
+                LegendDot(RecipeColor, "Công thức (${days.sumOf { it.recipes }})")
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryCard(categories: List<Pair<String, Int>>) {
+    BepCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text("Phân bố danh mục món", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(12.dp))
+            val total = categories.sumOf { it.second }
+            if (total == 0) {
+                Text("Chưa có công thức công khai nào.", style = MaterialTheme.typography.bodySmall, color = BepColors.TextSecondary)
+                return@Column
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Canvas(Modifier.size(120.dp)) {
+                    val stroke = 22.dp.toPx()
+                    val inset = stroke / 2
+                    var start = -90f
+                    categories.forEachIndexed { i, (_, count) ->
+                        if (count == 0) return@forEachIndexed
+                        val sweep = 360f * count / total
+                        drawArc(
+                            color = CategoryColors[i % CategoryColors.size],
+                            startAngle = start, sweepAngle = sweep, useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = Size(size.width - stroke, size.height - stroke),
+                            style = Stroke(width = stroke)
+                        )
+                        start += sweep
+                    }
+                }
+                Spacer(Modifier.width(16.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    categories.forEachIndexed { i, (name, count) ->
+                        val percent = count * 100 / total
+                        LegendDot(CategoryColors[i % CategoryColors.size], "$name: $count ($percent%)")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentReportsCard(reports: List<AdminReport>, onOpenTab: (Int) -> Unit) {
+    BepCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Báo cáo mới cần duyệt", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                TextButton({ onOpenTab(1) }) { Text("Xem tất cả") }
+            }
+            if (reports.isEmpty()) {
+                Text("Không có báo cáo nào đang chờ.", style = MaterialTheme.typography.bodySmall, color = BepColors.TextSecondary)
+            }
+            reports.forEach { r ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(reportReasonLabel(r.reason), style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            r.captionSnapshot.ifBlank { "(Bài không có chú thích)" },
+                            style = MaterialTheme.typography.bodySmall, color = BepColors.OnSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        Text(formatTime(r.createdAt), style = MaterialTheme.typography.labelSmall, color = BepColors.TextSecondary)
+                    }
+                    StatusBadge(r.status)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegendDot(color: Color, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).clip(RoundedCornerShape(50)).background(color))
+        Spacer(Modifier.width(6.dp))
+        Text(text, style = MaterialTheme.typography.labelMedium)
     }
 }
 
@@ -355,9 +566,6 @@ private fun SmallBadge(text: String, color: Color, background: Color) {
         modifier = Modifier.clip(RoundedCornerShape(50)).background(background).padding(horizontal = 8.dp, vertical = 3.dp)
     )
 }
-
-/** Mọi trạng thái chưa phải "resolved"/"rejected" đều coi là đang chờ (kể cả dữ liệu mẫu ghi khác chữ). */
-private fun AdminReport.isPending(): Boolean = status.trim().lowercase() !in setOf("resolved", "rejected")
 
 private fun formatTime(ts: Timestamp?): String =
     ts?.toDate()?.let { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("vi", "VN")).format(it) } ?: "--"

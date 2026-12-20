@@ -6,6 +6,7 @@ import com.example.data.model.AdminMember
 import com.example.data.model.AdminReport
 import com.example.data.model.AdminUser
 import com.example.data.model.CommunityPost
+import com.example.data.model.UserRecipe
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -52,6 +53,16 @@ class AdminRepository(context: Context) {
     fun observeUsers(): Flow<List<AdminUser>> =
         db.collection("users").limit(500)
             .snapshots().map { snap -> snap.toObjects(AdminUser::class.java).sortedBy { it.displayName.lowercase() } }
+
+    /** Công thức công khai, dùng cho số liệu và biểu đồ danh mục ở tab Tổng quan. */
+    fun observePublicRecipes(): Flow<List<UserRecipe>> =
+        db.collection("public_recipes").limit(500)
+            .snapshots().map { it.toObjects(UserRecipe::class.java) }
+
+    /** Báo cáo công thức (web admin của Kha dùng). Chỉ cần status/createdAt nên dùng lại AdminReport. */
+    fun observeRecipeReports(): Flow<List<AdminReport>> =
+        db.collection("recipe_reports").limit(200)
+            .snapshots().map { it.toObjects(AdminReport::class.java) }
 
     fun observeAdmins(): Flow<List<AdminMember>> =
         db.collection("admins").snapshots().map { it.toObjects(AdminMember::class.java) }

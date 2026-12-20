@@ -75,6 +75,21 @@ fun AuthScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var fbLoading by remember { mutableStateOf(false) }
 
+    fun startGoogleSignIn() {
+        loading = true
+        AuthHelper.onGoogleSignInClicked(
+            activity = activity,
+            credentialManager = credentialManager,
+            scope = scope,
+            onAuthSuccess = { loading = false },
+            onAuthError = { msg ->
+                loading = false
+                error = msg
+            },
+            onAuthCancelled = { loading = false }
+        )
+    }
+
     // Facebook Login: LoginManager opens the Facebook app / Custom Tab and reports back through
     // callbackManager; the access token is then exchanged for a Firebase session in AuthHelper.
     val callbackManager = remember { CallbackManager.Factory.create() }
@@ -90,6 +105,17 @@ fun AuthScreen(
                     token = result.accessToken,
                     scope = scope,
                     onAuthSuccess = { fbLoading = false },
+                    onNeedsLink = { email ->
+                        fbLoading = false
+                        // Same email already has an account (usually Google): explain, then open
+                        // Google Sign-In so Facebook is linked to that account right after.
+                        error = if (email != null) {
+                            activity.getString(R.string.auth_facebook_link_needed, email)
+                        } else {
+                            activity.getString(R.string.auth_facebook_collision)
+                        }
+                        startGoogleSignIn()
+                    },
                     onAuthError = { msg ->
                         fbLoading = false
                         error = msg
@@ -158,19 +184,9 @@ fun AuthScreen(
             loading = loading,
             enabled = !fbLoading,
             onClick = {
-                loading = true
-                error = null
-                AuthHelper.onGoogleSignInClicked(
-                    activity = activity,
-                    credentialManager = credentialManager,
-                    scope = scope,
-                    onAuthSuccess = { loading = false },
-                    onAuthError = { msg ->
-                        loading = false
-                        error = msg
-                    },
-                    onAuthCancelled = { loading = false }
-                )
+                // Keep the link hint visible while a Facebook link is still waiting.
+                if (!AuthHelper.hasPendingLink()) error = null
+                startGoogleSignIn()
             },
             modifier = Modifier.fillMaxWidth()
         )

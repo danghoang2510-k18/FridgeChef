@@ -48,3 +48,23 @@ fun reportReasonLabel(reason: String): String = when (reason) {
     "harassment" -> "Quấy rối hoặc xúc phạm"
     else -> "Lý do khác"
 }
+
+/** Mọi trạng thái chưa phải "resolved"/"rejected" đều coi là đang chờ (kể cả dữ liệu mẫu ghi khác chữ). */
+fun AdminReport.isPending(): Boolean = status.trim().lowercase() !in setOf("resolved", "rejected")
+
+/** Số nội dung mới của một ngày, dùng cho biểu đồ cột ở tab Tổng quan. */
+data class AdminDayPoint(val label: String, val cooksnaps: Int, val recipes: Int)
+
+/** Toàn bộ số liệu của tab Tổng quan, tính từ các luồng realtime trong AdminViewModel. */
+data class AdminStats(
+    val usersCount: Int,
+    val bannedCount: Int,
+    val publicRecipesCount: Int,
+    val postsCount: Int,
+    val postsCapped: Boolean,          // true khi đã chạm giới hạn 100 bài mà rules cho phép đọc một lần
+    val pendingPostReports: Int,
+    val pendingRecipeReports: Int,
+    val last7Days: List<AdminDayPoint>,
+    val categories: List<Pair<String, Int>>,
+    val recentPending: List<AdminReport>
+)
