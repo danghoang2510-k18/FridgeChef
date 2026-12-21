@@ -1,5 +1,6 @@
 import type {
   AdminCooksnap,
+  AdminMember,
   AdminRecipe,
   AdminUser,
   DailyGrowthPoint,
@@ -494,6 +495,7 @@ export const INITIAL_COOKSNAPS: AdminCooksnap[] = [
     imageTint: "#F4D5C1",
     imageTag: "Thịt kho",
     likesCount: 42,
+    commentsCount: 2,
     status: "visible",
     createdAt: "2026-12-19 20:05",
     comments: [
@@ -525,6 +527,7 @@ export const INITIAL_COOKSNAPS: AdminCooksnap[] = [
     imageTint: "#F5D0CC",
     imageTag: "Bị báo cáo",
     likesCount: 1,
+    commentsCount: 1,
     status: "visible",
     createdAt: "2026-12-19 18:30",
     comments: [
@@ -568,6 +571,7 @@ export const INITIAL_COOKSNAPS: AdminCooksnap[] = [
     imageTint: "#F9D9C8",
     imageTag: "Đậu hũ sốt",
     likesCount: 29,
+    commentsCount: 1,
     status: "visible",
     createdAt: "2026-12-19 12:10",
     comments: [
@@ -603,6 +607,7 @@ export const INITIAL_COOKSNAPS: AdminCooksnap[] = [
     imageTint: "#DCECD9",
     imageTag: "Rau muống",
     likesCount: 34,
+    commentsCount: 0,
     status: "visible",
     createdAt: "2026-12-18 19:15",
     comments: [],
@@ -621,6 +626,7 @@ export const INITIAL_COOKSNAPS: AdminCooksnap[] = [
     imageTint: "#FDE2CF",
     imageTag: "Mực xào",
     likesCount: 21,
+    commentsCount: 1,
     status: "visible",
     createdAt: "2026-12-18 17:50",
     comments: [
@@ -656,6 +662,7 @@ export const INITIAL_COOKSNAPS: AdminCooksnap[] = [
     imageTint: "#FFEDCE",
     imageTag: "Trứng cuộn",
     likesCount: 38,
+    commentsCount: 0,
     status: "visible",
     createdAt: "2026-12-17 08:20",
     comments: [],
@@ -671,4 +678,14 @@ export const WEEKLY_GROWTH: DailyGrowthPoint[] = [
   { date: "18/12", cooksnaps: 18, recipes: 7 },
   { date: "19/12", cooksnaps: 22, recipes: 11 },
   { date: "20/12", cooksnaps: 14, recipes: 6 },
+];
+
+export const INITIAL_ADMINS: AdminMember[] = [
+  {
+    uid: "demo_admin_01",
+    email: "demo-admin@bepai.vn",
+    displayName: "Demo Admin",
+    addedBy: "system",
+    createdAt: "2026-12-10 09:00",
+  },
 ];

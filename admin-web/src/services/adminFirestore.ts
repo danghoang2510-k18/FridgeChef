@@ -16,11 +16,13 @@ import {
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
   updateDoc,
 } from "firebase/firestore";
 import { getFirebaseAuth, getNamedFirestore } from "../lib/firebase";
 import type {
   AdminCooksnap,
+  AdminMember,
   AdminRecipe,
   AdminUser,
   CooksnapComment,
@@ -163,11 +165,12 @@ export async function fetchAllAdminData(): Promise<{
   users: AdminUser[];
   recipes: AdminRecipe[];
   cooksnaps: AdminCooksnap[];
+  admins: AdminMember[];
   growthData: DailyGrowthPoint[];
 }> {
   const db = getNamedFirestore();
 
-  const [usersSnap, recipesSnap, postsSnap, reportsSnap, recipeReportsSnap] =
+  const [usersSnap, recipesSnap, postsSnap, reportsSnap, recipeReportsSnap, adminsSnap] =
     await Promise.all([
       getDocs(query(collection(db, "users"), limit(200))),
       getDocs(query(collection(db, "public_recipes"), limit(200))),
@@ -180,6 +183,7 @@ export async function fetchAllAdminData(): Promise<{
       ),
       getDocs(query(collection(db, "community_reports"), limit(200))),
       getDocs(query(collection(db, "recipe_reports"), limit(200))),
+      getDocs(query(collection(db, "admins"), limit(100))),
     ]);
 
   const mapReportDoc = (
@@ -334,6 +338,7 @@ export async function fetchAllAdminData(): Promise<{
       imageTag: imageKey ? "Ảnh Blob" : "Cooksnap",
       imageKey,
       likesCount: Number(data.likesCount ?? 0),
+      commentsCount: Number(data.commentsCount ?? 0),
       status: "visible",
       createdAt: formatTs(data.createdAt),
       comments: [],
@@ -386,10 +391,22 @@ export async function fetchAllAdminData(): Promise<{
     if (bucket) bucket.recipes += 1;
   });
 
+  const admins: AdminMember[] = adminsSnap.docs.map((d) => {
+    const data = d.data();
+    return {
+      uid: d.id,
+      email: String(data.email ?? ""),
+      displayName: String(data.displayName ?? "Quản trị viên"),
+      addedBy: String(data.addedBy ?? ""),
+      createdAt: formatTs(data.createdAt ?? data.createadAt),
+    };
+  });
+
   return {
     users,
     recipes,
     cooksnaps,
+    admins,
     growthData: Array.from(buckets.values()),
   };
 }
@@ -450,4 +467,24 @@ export async function resolveRecipeReportRemote(
     handledAt: serverTimestamp(),
     adminNote: "",
   });
+}
+
+export async function addAdminRemote(
+  uid: string,
+  email: string,
+  displayName: string,
+  currentAdminUid: string
+): Promise<void> {
+  const db = getNamedFirestore();
+  await setDoc(doc(db, "admins", uid.trim()), {
+    email: email.trim(),
+    displayName: displayName.trim() || "Quản trị viên",
+    createdAt: serverTimestamp(),
+    addedBy: currentAdminUid,
+  });
+}
+
+export async function removeAdminRemote(uid: string): Promise<void> {
+  const db = getNamedFirestore();
+  await deleteDoc(doc(db, "admins", uid));
 }

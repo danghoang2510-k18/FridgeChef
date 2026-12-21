@@ -4,6 +4,7 @@ import {
   ChefHat,
   LayoutDashboard,
   LogOut,
+  ShieldCheck,
   Users,
 } from "lucide-react";
 import type { NavTab } from "../types/admin";
@@ -22,6 +23,7 @@ const NAV_ITEMS: { id: NavTab; label: string; icon: typeof LayoutDashboard }[] =
   { id: "users", label: "Người dùng", icon: Users },
   { id: "recipes", label: "Công thức", icon: BookOpen },
   { id: "cooksnaps", label: "Cooksnap", icon: Camera },
+  { id: "admins", label: "Quản trị viên", icon: ShieldCheck },
 ];
 
 export function Sidebar({

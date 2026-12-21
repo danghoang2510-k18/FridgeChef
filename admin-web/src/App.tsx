@@ -4,21 +4,25 @@ import { LoginScreen, type AdminSession } from "./components/LoginScreen";
 import { Sidebar } from "./components/Sidebar";
 import { ToastBar } from "./components/ToastBar";
 import {
+  INITIAL_ADMINS,
   INITIAL_COOKSNAPS,
   INITIAL_RECIPES,
   INITIAL_USERS,
   WEEKLY_GROWTH,
 } from "./data/mockData";
+import { AdminsPage } from "./pages/AdminsPage";
 import { CooksnapsPage } from "./pages/CooksnapsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { RecipesPage } from "./pages/RecipesPage";
 import { UsersPage } from "./pages/UsersPage";
 import {
+  addAdminRemote,
   deleteCommentRemote,
   deleteCooksnapRemote,
   deleteRecipeRemote,
   fetchAllAdminData,
   fetchPostComments,
+  removeAdminRemote,
   resolveRecipeReportRemote,
   resolveReportRemote,
   setUserLockRemote,
@@ -26,6 +30,7 @@ import {
 } from "./services/adminFirestore";
 import type {
   AdminCooksnap,
+  AdminMember,
   AdminRecipe,
   AdminUser,
   DailyGrowthPoint,
@@ -35,19 +40,23 @@ import type {
 const PAGE_TITLES: Record<NavTab, { title: string; subtitle: string }> = {
   dashboard: {
     title: "Tổng quan hệ thống",
-    subtitle: "Thống kê nội dung, báo cáo vi phạm và dung lượng ảnh gói Spark",
+    subtitle: "Thống kê nội dung, báo cáo vi phạm và phân bố công thức",
   },
   users: {
     title: "Quản lý người dùng",
-    subtitle: "Danh sách tài khoản từ Firebase Auth & hồ sơ công khai (public_profiles)",
+    subtitle: "Danh sách tài khoản từ Firebase Auth & hồ sơ người dùng (users)",
   },
   recipes: {
     title: "Quản lý công thức",
-    subtitle: "Kiểm duyệt công thức công khai (public_recipes) & đánh giá sao thật",
+    subtitle: "Kiểm duyệt công thức công khai (public_recipes) & báo cáo vi phạm",
   },
   cooksnaps: {
     title: "Quản lý Cooksnap & Báo cáo",
     subtitle: "Duyệt bài cộng đồng (community_posts), bình luận và xử lý community_reports",
+  },
+  admins: {
+    title: "Quản lý quản trị viên",
+    subtitle: "Cấp hoặc gỡ quyền quản trị trong collection admins (đồng bộ App Android)",
   },
 };
 
@@ -57,6 +66,7 @@ export function App() {
   const [users, setUsers] = useState<AdminUser[]>(INITIAL_USERS);
   const [recipes, setRecipes] = useState<AdminRecipe[]>(INITIAL_RECIPES);
   const [cooksnaps, setCooksnaps] = useState<AdminCooksnap[]>(INITIAL_COOKSNAPS);
+  const [admins, setAdmins] = useState<AdminMember[]>(INITIAL_ADMINS);
   const [growthData, setGrowthData] = useState<DailyGrowthPoint[]>(WEEKLY_GROWTH);
   const [loadingData, setLoadingData] = useState(false);
   const [jumpPostId, setJumpPostId] = useState<string | null>(null);
@@ -81,6 +91,7 @@ export function App() {
       setUsers(data.users);
       setRecipes(data.recipes);
       setCooksnaps(data.cooksnaps);
+      setAdmins(data.admins);
       setGrowthData(data.growthData);
     } catch (err) {
       showToast(
@@ -100,12 +111,14 @@ export function App() {
       setUsers([]);
       setRecipes([]);
       setCooksnaps([]);
+      setAdmins([]);
       setGrowthData([]);
       void loadLiveData();
     } else {
       setUsers(INITIAL_USERS);
       setRecipes(INITIAL_RECIPES);
       setCooksnaps(INITIAL_COOKSNAPS);
+      setAdmins(INITIAL_ADMINS);
       setGrowthData(WEEKLY_GROWTH);
     }
   };
@@ -342,6 +355,53 @@ export function App() {
     );
   };
 
+  const handleAddAdmin = async (
+    uid: string,
+    email: string,
+    displayName: string
+  ) => {
+    if (isLive && session) {
+      try {
+        await addAdminRemote(uid, email, displayName, session.uid);
+      } catch (err) {
+        showToast(
+          err instanceof Error
+            ? `Lỗi thêm quản trị viên: ${err.message}`
+            : "Không thể thêm quản trị viên."
+        );
+        return;
+      }
+    }
+    setAdmins((prev) => [
+      ...prev,
+      {
+        uid,
+        email,
+        displayName: displayName || "Quản trị viên",
+        addedBy: session?.uid ?? "demo",
+        createdAt: "Vừa xong",
+      },
+    ]);
+    showToast(`Đã cấp quyền Admin cho ${displayName || uid}.`);
+  };
+
+  const handleRemoveAdmin = async (uid: string) => {
+    if (isLive) {
+      try {
+        await removeAdminRemote(uid);
+      } catch (err) {
+        showToast(
+          err instanceof Error
+            ? `Lỗi gỡ quản trị viên: ${err.message}`
+            : "Không thể gỡ quản trị viên."
+        );
+        return;
+      }
+    }
+    setAdmins((prev) => prev.filter((a) => a.uid !== uid));
+    showToast("Đã gỡ quyền quản trị viên.");
+  };
+
   const handleOpenCooksnapReport = (postId: string) => {
     setJumpPostId(postId);
     setActiveTab("cooksnaps");
@@ -455,6 +515,17 @@ export function App() {
               onQuickLockAuthor={(uid, reason) =>
                 void handleToggleLockUser(uid, true, reason)
               }
+            />
+          )}
+          {activeTab === "admins" && (
+            <AdminsPage
+              admins={admins}
+              users={users}
+              currentAdminUid={session.uid}
+              onAddAdmin={(uid, email, displayName) =>
+                void handleAddAdmin(uid, email, displayName)
+              }
+              onRemoveAdmin={(uid) => void handleRemoveAdmin(uid)}
             />
           )}
         </main>

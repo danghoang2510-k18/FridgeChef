@@ -1,4 +1,4 @@
-export type NavTab = "dashboard" | "users" | "recipes" | "cooksnaps";
+export type NavTab = "dashboard" | "users" | "recipes" | "cooksnaps" | "admins";
 
 export type AuthProvider = "google" | "email" | "facebook";
 
@@ -103,6 +103,7 @@ export interface AdminCooksnap {
   imageTag: string;
   imageKey?: string;
   likesCount: number;
+  commentsCount: number;
   status: "visible" | "hidden";
   hiddenReason?: string;
   createdAt: string;
@@ -114,4 +115,12 @@ export interface DailyGrowthPoint {
   date: string;
   cooksnaps: number;
   recipes: number;
+}
+
+export interface AdminMember {
+  uid: string;
+  email: string;
+  displayName: string;
+  addedBy: string;
+  createdAt: string;
 }

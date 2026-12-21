@@ -3,7 +3,7 @@ import {
   ArrowRight,
   BookOpen,
   Camera,
-  Database,
+  Sparkles,
   Users,
 } from "lucide-react";
 import {
@@ -70,18 +70,34 @@ export function DashboardPage({
   );
   const pendingReports = [...pendingRecipeReports, ...pendingCooksnapReports];
 
-  const avgPhotoKb =
-    cooksnaps.length > 0
-      ? Math.round(
-          cooksnaps.reduce((sum, p) => sum + p.photoSizeBytes, 0) /
-            cooksnaps.length /
-            1024
-        )
-      : 0;
-  const totalPhotoMb = (
-    cooksnaps.reduce((sum, p) => sum + p.photoSizeBytes, 0) /
-    (1024 * 1024)
-  ).toFixed(2);
+  const totalComments = cooksnaps.reduce(
+    (s, p) => s + Math.max(p.commentsCount, p.comments.length),
+    0
+  );
+
+  const sourceCounts = [
+    {
+      label: "Người dùng tự tạo",
+      value: recipes.filter((r) => r.source === "user").length,
+      color: "bg-[#A23F09]",
+    },
+    {
+      label: "Gợi ý AI",
+      value: recipes.filter((r) => r.source === "ai").length,
+      color: "bg-[#366945]",
+    },
+    {
+      label: "Catalog mẫu",
+      value: recipes.filter((r) => r.source === "catalog").length,
+      color: "bg-[#D4902A]",
+    },
+  ];
+  const topContributors = [...users]
+    .sort(
+      (a, b) =>
+        b.publicRecipesCount + b.cooksnapsCount - (a.publicRecipesCount + a.cooksnapsCount)
+    )
+    .slice(0, 3);
 
   const categoryCounts = Object.entries(
     recipes.reduce<Record<string, number>>((acc, r) => {
@@ -110,7 +126,7 @@ export function DashboardPage({
     {
       label: "Bài Cooksnap",
       value: visibleCooksnapsCount,
-      note: `${cooksnaps.reduce((s, p) => s + p.comments.length, 0)} bình luận`,
+      note: `${totalComments} bình luận`,
       icon: Camera,
       accent: "bg-[#FFDDB6] text-[#845400]",
       tab: "cooksnaps" as NavTab,
@@ -281,48 +297,72 @@ export function DashboardPage({
 
         <div className="bg-white border border-[#EAE3DC] rounded-2xl p-5 flex flex-col justify-between">
           <div>
-            <div className="flex items-center gap-2.5 mb-3">
-              <div className="w-9 h-9 rounded-xl bg-[#FFF5EB] text-[#845400] flex items-center justify-center">
-                <Database className="w-[18px] h-[18px]" />
+            <div className="flex items-center gap-2.5 mb-4">
+              <div className="w-9 h-9 rounded-xl bg-[#FFF5EB] text-[#A23F09] flex items-center justify-center">
+                <Sparkles className="w-[18px] h-[18px]" />
               </div>
               <div>
-                <h2 className="text-base font-bold text-[#1B1C1C]">Dung lượng ảnh Spark</h2>
-                <p className="text-xs text-[#777777]">Firestore shared_photos (Blob)</p>
+                <h2 className="text-base font-bold text-[#1B1C1C]">Nguồn công thức</h2>
+                <p className="text-xs text-[#777777]">Phân bố theo cách tạo</p>
               </div>
             </div>
 
-            <div className="space-y-3 mt-4 text-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-[#57423A]">Số ảnh mẫu hiện tại</span>
-                <span className="font-bold text-[#1B1C1C]">{cooksnaps.length} ảnh</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[#57423A]">Kích thước trung bình</span>
-                <span className="font-bold text-[#366945]">{avgPhotoKb} KB / ảnh</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[#57423A]">Tổng dung lượng mẫu</span>
-                <span className="font-bold text-[#1B1C1C]">{totalPhotoMb} MB</span>
-              </div>
-            </div>
-
-            <div className="mt-4">
-              <div className="flex justify-between text-[11px] text-[#777777] mb-1.5">
-                <span>Trung bình so với ngưỡng nén 120 KB</span>
-                <span>{Math.min(100, Math.round((avgPhotoKb / 120) * 100))}%</span>
-              </div>
-              <div className="w-full h-2.5 rounded-full bg-[#F6F3F2] overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-[#366945]"
-                  style={{ width: `${Math.min(100, Math.round((avgPhotoKb / 120) * 100))}%` }}
-                />
-              </div>
+            <div className="space-y-3 text-sm">
+              {sourceCounts.map(({ label, value, color }) => {
+                const pct =
+                  recipes.length > 0 ? Math.round((value / recipes.length) * 100) : 0;
+                return (
+                  <div key={label}>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-xs text-[#57423A] font-medium">{label}</span>
+                      <span className="text-xs font-bold text-[#1B1C1C]">
+                        {value} ({pct}%)
+                      </span>
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-[#F6F3F2] overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${color}`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
-          <p className="mt-5 text-[11px] text-[#777777] leading-relaxed bg-[#FCF9F8] p-3 rounded-xl border border-[#EAE3DC]">
-            Gói Spark không dùng Firebase Storage. Mọi ảnh Cooksnap đều được nén JPEG tối đa 120.000 byte trước khi lưu.
-          </p>
+          <div className="mt-5 pt-4 border-t border-[#EAE3DC]">
+            <p className="text-[11px] font-bold text-[#57423A] uppercase tracking-wide mb-2.5">
+              Thành viên tích cực nhất
+            </p>
+            <div className="space-y-2">
+              {topContributors.length === 0 ? (
+                <p className="text-xs text-[#777777]">Chưa có dữ liệu tác giả.</p>
+              ) : (
+                topContributors.map((u) => (
+                  <div
+                    key={u.uid}
+                    className="flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-6 h-6 rounded-full text-white text-[10px] font-bold flex items-center justify-center shrink-0"
+                        style={{ backgroundColor: u.avatarBg }}
+                      >
+                        {u.avatarInitials}
+                      </span>
+                      <span className="font-semibold text-[#1B1C1C] truncate">
+                        {u.displayName}
+                      </span>
+                    </div>
+                    <span className="text-[#57423A] shrink-0">
+                      {u.publicRecipesCount} CT · {u.cooksnapsCount} CS
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
         </div>
       </div>
     </div>
