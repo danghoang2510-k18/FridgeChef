@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import android.content.Context
+import android.util.Log
 import com.example.R
 import com.example.data.model.AdminMember
 import com.example.data.model.AdminReport
@@ -12,8 +13,8 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
@@ -26,16 +27,14 @@ class AdminRepository(context: Context) {
     private val auth = FirebaseAuth.getInstance()
     private fun myUid(): String = requireNotNull(auth.currentUser?.uid) { "Bạn chưa đăng nhập." }
 
-    suspend fun isCurrentUserAdmin(): Boolean {
-        val uid = auth.currentUser?.uid ?: return false
-        return try {
-            db.collection("admins").document(uid).get().await().exists()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            false
-        }
-    }
+    /** Realtime: cấp hoặc gỡ quyền là app biết ngay, không cần đăng nhập lại. */
+    fun observeIsAdmin(uid: String): Flow<Boolean> =
+        db.collection("admins").document(uid).snapshots()
+            .map { it.exists() }
+            .catch { e ->
+                Log.w("AdminRepository", "Không kiểm tra được quyền admin", e)
+                emit(false)
+            }
 
     // ---- Đọc dữ liệu (realtime: web sửa gì, app thấy ngay) ----
 
