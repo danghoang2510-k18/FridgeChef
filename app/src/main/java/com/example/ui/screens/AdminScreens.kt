@@ -35,6 +35,7 @@ import com.example.data.model.CommunityPost
 import com.example.data.model.UiState
 import com.example.data.model.isPending
 import com.example.data.model.reportReasonLabel
+import com.example.data.repository.AdminRepository
 import com.example.ui.components.BepCard
 import com.example.ui.components.BepTopBar
 import com.example.ui.components.EmptyState
@@ -117,14 +118,14 @@ fun AdminScreen(nav: AppNavigator) {
                             "Xóa bài"
                         ) { admin.resolveReport(r, status = "resolved", deletePost = true) }
                     })
-                2 -> postsTab(posts, busy, nav) { post ->
+                2 -> postsTab(posts, admin, busy, nav) { post ->
                     confirm = AdminConfirm(
                         "Xóa bài đăng?",
                         "Bài của ${post.authorName.ifBlank { "người dùng" }} sẽ bị xóa vĩnh viễn.",
                         "Xóa"
                     ) { admin.deletePost(post.id) }
                 }
-                3 -> usersTab(users, admins, busy, myUid, nav,
+                3 -> usersTab(users, admins, admin, busy, myUid, nav,
                     onToggleBan = { u ->
                         val action = if (u.banned) "Mở khóa" else "Khóa"
                         confirm = AdminConfirm(
@@ -418,11 +419,15 @@ private fun LazyListScope.reportsTab(
 
 private fun LazyListScope.postsTab(
     state: UiState<List<CommunityPost>>,
+    admin: AdminViewModel,
     busy: Set<String>,
     nav: AppNavigator,
     onDelete: (CommunityPost) -> Unit
 ) = stateContent(state, "Chưa có bài đăng nào.") { list ->
     items(list, key = { it.id }) { post ->
+        val commentCounts by admin.commentCounts.collectAsStateWithLifecycle()
+        LaunchedEffect(post.id) { admin.loadCommentCount(post.id) }
+        val comments = commentCounts[post.id]?.let { if (it >= AdminRepository.COMMENT_COUNT_LIMIT) "$it+" else "$it" } ?: "—"
         BepCard(Modifier.fillMaxWidth()) {
             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 RecipeImage(post.imageKey, Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)))
@@ -431,7 +436,7 @@ private fun LazyListScope.postsTab(
                     Text(post.authorName.ifBlank { "Người dùng" }, style = MaterialTheme.typography.titleSmall)
                     Text(post.caption, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(
-                        "${formatTime(post.createdAt)} · ${post.likesCount} thích · ${post.commentsCount} bình luận",
+                        "${formatTime(post.createdAt)} · ${post.likesCount} thích · $comments bình luận",
                         style = MaterialTheme.typography.labelSmall, color = BepColors.TextSecondary
                     )
                 }
@@ -449,6 +454,7 @@ private fun LazyListScope.postsTab(
 private fun LazyListScope.usersTab(
     state: UiState<List<AdminUser>>,
     adminsState: UiState<List<AdminMember>>,
+    admin: AdminViewModel,
     busy: Set<String>,
     myUid: String,
     nav: AppNavigator,
@@ -459,6 +465,9 @@ private fun LazyListScope.usersTab(
     item(key = "users_search") { UsersTabHint() }
     stateContent(state, "Chưa có người dùng nào.") { list ->
         items(list, key = { it.id }) { u ->
+            val userCounts by admin.userCounts.collectAsStateWithLifecycle()
+            LaunchedEffect(u.id) { admin.loadUserCounts(u.id) }
+            val counts = userCounts[u.id]
             val isMe = u.id == myUid
             val isMemberAdmin = u.id in adminIds
             val working = "user:${u.id}" in busy
@@ -473,7 +482,7 @@ private fun LazyListScope.usersTab(
                         if (u.banned) { Spacer(Modifier.width(6.dp)); SmallBadge("Đã khóa", BepColors.Error, BepColors.ErrorContainer) }
                     }
                     Text(
-                        "${u.recipesCount} công thức · ${u.cooksnapsCount} Cooksnap · tham gia ${formatTime(u.createdAt)}",
+                        "${counts?.recipes ?: "—"} công thức công khai · ${counts?.cooksnaps ?: "—"} Cooksnap · tham gia ${formatTime(u.createdAt)}",
                         style = MaterialTheme.typography.labelSmall, color = BepColors.TextSecondary
                     )
                     Text("UID: ${u.id}", style = MaterialTheme.typography.labelSmall, color = BepColors.TextSecondary)

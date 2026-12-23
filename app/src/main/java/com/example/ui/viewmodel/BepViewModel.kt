@@ -34,9 +34,12 @@ import com.example.data.repository.AdminRepository
 import com.example.data.repository.BepRepository
 import com.example.data.repository.CatalogData
 import com.example.data.repository.PhotoRepository
+import com.example.util.AuthHelper
+import com.example.util.switchOnSignIn
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
@@ -49,7 +52,13 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -65,10 +74,14 @@ class BepViewModel(
     private val repository = BepRepository(application)
     private val aiRepository = BepAiRepository()
 
-    private val adminRepository = AdminRepository(application)
-    private val _isAdmin = MutableStateFlow(false)
-    val isAdmin : StateFlow<Boolean> = _isAdmin.asStateFlow()
+    /** true khi đúng tài khoản của ViewModel này đang đăng nhập (ViewModel vẫn sống sau khi đăng xuất). */
+    private val signedIn: Flow<Boolean> = AuthHelper.authStateFlow().map { it?.uid == uid }.distinctUntilChanged()
+    private val reloadCount = MutableStateFlow(0)
 
+    private val adminRepository = AdminRepository(application)
+    val isAdmin: StateFlow<Boolean> = signedIn
+        .switchOnSignIn(flowOf(false)) { adminRepository.observeIsAdmin(uid) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), false)
 
     private val photoRepository = PhotoRepository(application)
     private val _editingRecipe = MutableStateFlow<UserRecipe?>(null)
@@ -188,11 +201,16 @@ class BepViewModel(
     val communityPostsState: StateFlow<UiState<List<CommunityPost>>> = repository.observeCommunityPosts()
         .asUiState("Không thể tải bảng tin cộng đồng")
 
+    val myCooksnapsCount: StateFlow<UiState<Int>> = repository.observeMyCooksnapsCount()
+        .asUiState("Không thể đếm Cooksnap")
+
     val notificationsState: StateFlow<UiState<List<AppNotification>>> = repository.observeNotifications()
         .asUiState("Không thể tải thông báo")
 
-    val catalogRecipes: StateFlow<List<UserRecipe>> = repository.observeCatalogRecipes()
-        .catch { emit(CatalogData.catalogRecipes) }
+    val catalogRecipes: StateFlow<List<UserRecipe>> = signedIn
+        .switchOnSignIn(emptyFlow()) {
+            repository.observeCatalogRecipes().catch { emit(CatalogData.catalogRecipes) }
+        }
         .stateIn(viewModelScope, SharingStarted.Eagerly, CatalogData.catalogRecipes)
 
     val publicRecipesState = repository.observePublicRecipes().asUiState("Không thể tải công thức công khai")
@@ -271,6 +289,21 @@ class BepViewModel(
     val exploreFilterPantryOnly: StateFlow<Boolean> = _exploreFilterPantryOnly.asStateFlow()
 
     init {
+        ensureProfile()
+        viewModelScope.launch {
+            signedIn.filter { it }.collect { fixOrphanedRecipes() }
+        }
+    }
+
+    private suspend fun fixOrphanedRecipes() {
+        try {
+            val count = repository.makeOrphanedRecipesPrivate()
+            if (count > 0) _toastEvent.emit("$count công thức đã chuyển về riêng tư vì bản công khai không còn.")
+        } catch (e: CancellationException) { throw e
+        } catch (e: Exception) { Log.w(TAG, "Orphaned recipe check failed", e) }
+    }
+
+    private fun ensureProfile() {
         viewModelScope.launch {
             repository.ensureUserProfile().onSuccess {
                 try { repository.migrateLegacyCooksnapLinks() }
@@ -280,10 +313,12 @@ class BepViewModel(
                 Log.w(TAG, "User seed check failed: ${err.message}")
             }
         }
-        // Kiểm tra tài khoản hiện tại có phải admin không (admins/{uid})
-        viewModelScope.launch {
-            _isAdmin.value = adminRepository.isCurrentUserAdmin()
-        }
+    }
+
+    /** Nút "Thử lại" khi không tải được hồ sơ: mở lại mọi kết nối dữ liệu của tài khoản. */
+    fun retryLoad() {
+        reloadCount.value++
+        ensureProfile()
     }
 
     suspend fun syncNotifications() {
@@ -754,8 +789,9 @@ class BepViewModel(
         super.onCleared()
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun <T> Flow<T>.asUiState(defaultErrorMsg: String): StateFlow<UiState<T>> {
-        return map<T, UiState<T>> { UiState.Success(it) }
+        val source = map<T, UiState<T>> { UiState.Success(it) }
             .catch { error ->
                 val firestoreError = generateSequence(error) { it.cause }
                     .filterIsInstance<FirebaseFirestoreException>()
@@ -763,6 +799,19 @@ class BepViewModel(
                 if (firestoreError == null && error is CancellationException) throw error
                 val root = firestoreError ?: error
                 emit(UiState.Error(root.localizedMessage ?: defaultErrorMsg))
+            }
+        var lastReload = 0
+        return signedIn
+            .switchOnSignIn(flowOf<UiState<T>>(UiState.Loading)) {
+                reloadCount.flatMapLatest { reload ->
+                    source.onStart {
+                        // Chỉ hiện "đang tải" khi người dùng bấm Thử lại, không nháy mỗi lần mở lại màn hình.
+                        if (reload != lastReload) {
+                            lastReload = reload
+                            emit(UiState.Loading)
+                        }
+                    }
+                }
             }
             .stateIn(
                 scope = viewModelScope,

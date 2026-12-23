@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -289,6 +290,12 @@ fun ProfileScreen(nav: AppNavigator) {
 
     val profile = (profileState as? UiState.Success)?.data
     val mine = recipes.filter { it.canManageRecipe(vm.uid) }
+    // Đếm dữ liệu thật thay vì recipesCount/cooksnapsCount lưu sẵn trong hồ sơ. null = chưa tải xong.
+    val ownRecipesState by vm.userRecipesState.collectAsStateWithLifecycle()
+    val cooksnapsState by vm.myCooksnapsCount.collectAsStateWithLifecycle()
+    val recipesTotal = mine.size.takeIf { ownRecipesState is UiState.Success }
+    val recipesPublic = mine.count { it.visibility == "public" }
+    val cooksnapsTotal = (cooksnapsState as? UiState.Success)?.data
     val saved = recipes.filter { it.favorite }
     val collections = (collectionsState as? UiState.Success)?.data.orEmpty()
 
@@ -330,30 +337,39 @@ fun ProfileScreen(nav: AppNavigator) {
                         RecipeImage(profile.avatarUrl, Modifier.fillMaxSize())
                     } else {
                         Text(
-                            (profile?.displayName ?: "B").take(1).uppercase(),
+                            profile?.displayName.orEmpty().take(1).uppercase(),
                             style = MaterialTheme.typography.headlineMedium,
                             color = BepColors.Primary
                         )
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                Text(profile?.displayName ?: "Đầu Bếp BếpAI", style = MaterialTheme.typography.titleLarge)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    profile?.bio?.ifBlank { null } ?: "Yêu bếp Việt mỗi ngày",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = BepColors.TextSecondary,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
-                Spacer(Modifier.height(14.dp))
-                Row(Modifier.fillMaxWidth()) {
-                    Stat("Công thức", profile?.recipesCount ?: 0, Modifier.weight(1f))
-                    Stat("Cooksnap", profile?.cooksnapsCount ?: 0, Modifier.weight(1f))
-                    Stat("Lượt quét AI", profile?.aiScansCount ?: 0, Modifier.weight(1f))
+                if (profile != null) {
+                    Text(profile.displayName, style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        profile.bio.ifBlank { "Yêu bếp Việt mỗi ngày" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = BepColors.TextSecondary,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Row(Modifier.fillMaxWidth()) {
+                        Stat("Công thức", recipesTotal, Modifier.weight(1f), note = recipesTotal?.let { "$recipesPublic công khai" })
+                        Stat("Cooksnap", cooksnapsTotal, Modifier.weight(1f))
+                        Stat("Lượt quét AI", profile.aiScansCount, Modifier.weight(1f))
+                    }
+                } else if (profileState is UiState.Error) {
+                    Text("Không tải được hồ sơ", style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = vm::retryLoad) { Text("Thử lại", color = BepColors.Primary) }
+                } else {
+                    CircularProgressIndicator(Modifier.size(24.dp), color = BepColors.PrimaryContainer, strokeWidth = 2.dp)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Đang tải hồ sơ…", style = MaterialTheme.typography.bodySmall, color = BepColors.TextSecondary)
                 }
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SecondaryButton("Sửa hồ sơ", { showEdit = true }, Modifier.weight(1f), icon = R.drawable.ic_edit)
+                    SecondaryButton("Sửa hồ sơ", { showEdit = true }, Modifier.weight(1f), enabled = profile != null, icon = R.drawable.ic_edit)
                     SecondaryButton("Đăng món", nav::openCreateRecipe, Modifier.weight(1f), icon = R.drawable.ic_add)
                 }
             }
@@ -428,10 +444,11 @@ fun ProfileScreen(nav: AppNavigator) {
 }
 
 @Composable
-private fun Stat(label: String, value: Int, modifier: Modifier = Modifier) {
+private fun Stat(label: String, value: Int?, modifier: Modifier = Modifier, note: String? = null) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value.toString(), style = MaterialTheme.typography.titleLarge)
+        Text(value?.toString() ?: "—", style = MaterialTheme.typography.titleLarge)
         Text(label, style = MaterialTheme.typography.labelSmall, color = BepColors.TextSecondary)
+        if (note != null) Text(note, style = MaterialTheme.typography.labelSmall, color = BepColors.TextSecondary)
     }
 }
 

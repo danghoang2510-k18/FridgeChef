@@ -32,4 +32,10 @@ class RecipeAccessTest {
         assertEquals(catalog.ratingTarget(), catalog.copy(userId = "bob").ratingTarget())
         assertFalse(catalog.copy(userId = "bob").canManageRecipe("bob"))
     }
+    @Test fun `only originals whose public copy is gone are orphaned`() {
+        val live = UserRecipe(id = "live", visibility = "public")
+        val removed = UserRecipe(id = "removed", visibility = "public")
+        val hidden = UserRecipe(id = "private", visibility = "private")
+        assertEquals(listOf("removed"), orphanedPublicRecipeIds(listOf(live, removed, hidden), setOf("alice_live"), "alice"))
+    }
 }
