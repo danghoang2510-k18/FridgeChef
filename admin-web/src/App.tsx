@@ -14,6 +14,7 @@ import { AdminsPage } from "./pages/AdminsPage";
 import { CooksnapsPage } from "./pages/CooksnapsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { RecipesPage } from "./pages/RecipesPage";
+import { ReportsPage } from "./pages/ReportsPage";
 import { UsersPage } from "./pages/UsersPage";
 import {
   addAdminRemote,
@@ -32,10 +33,53 @@ import type {
   AdminCooksnap,
   AdminMember,
   AdminRecipe,
+  AdminReportItem,
   AdminUser,
   DailyGrowthPoint,
   NavTab,
 } from "./types/admin";
+
+function buildMockReports(
+  cooksnaps: AdminCooksnap[],
+  recipes: AdminRecipe[]
+): AdminReportItem[] {
+  const fromPosts: AdminReportItem[] = cooksnaps.flatMap((post) =>
+    post.reports.map((rep) => ({
+      id: rep.id,
+      targetType: "cooksnap" as const,
+      targetId: post.id,
+      targetTitle: post.caption,
+      targetAuthorName: post.authorName,
+      targetExists: true,
+      reporterUid: rep.reporterUid,
+      reporterName: rep.reporterName,
+      reason: rep.reason,
+      status: rep.status,
+      createdAt: rep.createdAt,
+    }))
+  );
+  const fromRecipes: AdminReportItem[] = recipes.flatMap((recipe) =>
+    recipe.reports.map((rep) => ({
+      id: rep.id,
+      targetType: "recipe" as const,
+      targetId: recipe.id,
+      targetTitle: recipe.title,
+      targetAuthorName: recipe.ownerName,
+      targetExists: true,
+      reporterUid: rep.reporterUid,
+      reporterName: rep.reporterName,
+      reason: rep.reason,
+      status: rep.status,
+      createdAt: rep.createdAt,
+    }))
+  );
+  return [...fromPosts, ...fromRecipes].sort((a, b) => {
+    const ap = a.status === "pending" ? 0 : 1;
+    const bp = b.status === "pending" ? 0 : 1;
+    if (ap !== bp) return ap - bp;
+    return b.createdAt.localeCompare(a.createdAt);
+  });
+}
 
 const PAGE_TITLES: Record<NavTab, { title: string; subtitle: string }> = {
   dashboard: {
@@ -54,6 +98,10 @@ const PAGE_TITLES: Record<NavTab, { title: string; subtitle: string }> = {
     title: "Quản lý Cooksnap & Báo cáo",
     subtitle: "Duyệt bài cộng đồng (community_posts), bình luận và xử lý community_reports",
   },
+  reports: {
+    title: "Lịch sử phiếu báo cáo",
+    subtitle: "Toàn bộ phiếu community_reports và recipe_reports (kể cả sau khi xóa bài hoặc công thức)",
+  },
   admins: {
     title: "Quản lý quản trị viên",
     subtitle: "Cấp hoặc gỡ quyền quản trị trong collection admins (đồng bộ App Android)",
@@ -66,6 +114,9 @@ export function App() {
   const [users, setUsers] = useState<AdminUser[]>(INITIAL_USERS);
   const [recipes, setRecipes] = useState<AdminRecipe[]>(INITIAL_RECIPES);
   const [cooksnaps, setCooksnaps] = useState<AdminCooksnap[]>(INITIAL_COOKSNAPS);
+  const [reports, setReports] = useState<AdminReportItem[]>(() =>
+    buildMockReports(INITIAL_COOKSNAPS, INITIAL_RECIPES)
+  );
   const [admins, setAdmins] = useState<AdminMember[]>(INITIAL_ADMINS);
   const [growthData, setGrowthData] = useState<DailyGrowthPoint[]>(WEEKLY_GROWTH);
   const [loadingData, setLoadingData] = useState(false);
@@ -91,6 +142,7 @@ export function App() {
       setUsers(data.users);
       setRecipes(data.recipes);
       setCooksnaps(data.cooksnaps);
+      setReports(data.reports);
       setAdmins(data.admins);
       setGrowthData(data.growthData);
     } catch (err) {
@@ -111,6 +163,7 @@ export function App() {
       setUsers([]);
       setRecipes([]);
       setCooksnaps([]);
+      setReports([]);
       setAdmins([]);
       setGrowthData([]);
       void loadLiveData();
@@ -176,6 +229,13 @@ export function App() {
       }
     }
     setRecipes((prev) => prev.filter((r) => r.id !== id));
+    setReports((prev) =>
+      prev.map((rep) =>
+        rep.targetType === "recipe" && rep.targetId === id
+          ? { ...rep, targetExists: false }
+          : rep
+      )
+    );
     showToast("Đã xóa công thức.");
   };
 
@@ -207,6 +267,13 @@ export function App() {
       }
     }
     setCooksnaps((prev) => prev.filter((p) => p.id !== postId));
+    setReports((prev) =>
+      prev.map((rep) =>
+        rep.targetType === "cooksnap" && rep.targetId === postId
+          ? { ...rep, targetExists: false }
+          : rep
+      )
+    );
     showToast("Đã xóa bài Cooksnap.");
   };
 
@@ -266,6 +333,23 @@ export function App() {
         )
       );
     }
+    setReports((prev) =>
+      prev.map((rep) => {
+        if (rep.targetType === "cooksnap" && rep.id === reportId) {
+          return {
+            ...rep,
+            status: decision,
+            handledBy: session?.email ?? "Quản trị viên",
+            handledAt: "Vừa xong",
+            targetExists: deletePost ? false : rep.targetExists,
+          };
+        }
+        if (deletePost && rep.targetType === "cooksnap" && rep.targetId === postId) {
+          return { ...rep, targetExists: false };
+        }
+        return rep;
+      })
+    );
     showToast(
       deletePost
         ? "Đã xóa bài và đóng báo cáo."
@@ -312,6 +396,23 @@ export function App() {
         )
       );
     }
+    setReports((prev) =>
+      prev.map((rep) => {
+        if (rep.targetType === "recipe" && rep.id === reportId) {
+          return {
+            ...rep,
+            status: decision,
+            handledBy: session?.email ?? "Quản trị viên",
+            handledAt: "Vừa xong",
+            targetExists: deleteRecipe ? false : rep.targetExists,
+          };
+        }
+        if (deleteRecipe && rep.targetType === "recipe" && rep.targetId === recipeId) {
+          return { ...rep, targetExists: false };
+        }
+        return rep;
+      })
+    );
     showToast(
       deleteRecipe
         ? "Đã xóa công thức và đóng báo cáo."
@@ -480,6 +581,42 @@ export function App() {
               onQuickLockAuthor={(uid, reason) =>
                 void handleToggleLockUser(uid, true, reason)
               }
+            />
+          )}
+          {activeTab === "reports" && (
+            <ReportsPage
+              reports={reports}
+              onResolveReport={(
+                targetType,
+                targetId,
+                reportId,
+                decision,
+                deleteTarget
+              ) => {
+                if (targetType === "cooksnap") {
+                  void handleResolveReport(
+                    targetId,
+                    reportId,
+                    decision,
+                    deleteTarget
+                  );
+                } else {
+                  void handleResolveRecipeReport(
+                    targetId,
+                    reportId,
+                    decision,
+                    deleteTarget
+                  );
+                }
+              }}
+              onOpenTarget={(targetType, targetId) => {
+                if (targetType === "cooksnap") {
+                  setJumpPostId(targetId);
+                  setActiveTab("cooksnaps");
+                } else {
+                  setActiveTab("recipes");
+                }
+              }}
             />
           )}
           {activeTab === "admins" && (

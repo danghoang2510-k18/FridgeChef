@@ -24,6 +24,7 @@ import type {
   AdminCooksnap,
   AdminMember,
   AdminRecipe,
+  AdminReportItem,
   AdminUser,
   CooksnapComment,
   CooksnapReport,
@@ -165,6 +166,7 @@ export async function fetchAllAdminData(): Promise<{
   users: AdminUser[];
   recipes: AdminRecipe[];
   cooksnaps: AdminCooksnap[];
+  reports: AdminReportItem[];
   admins: AdminMember[];
   growthData: DailyGrowthPoint[];
 }> {
@@ -186,54 +188,171 @@ export async function fetchAllAdminData(): Promise<{
       getDocs(query(collection(db, "admins"), limit(100))),
     ]);
 
-  const mapReportDoc = (
-    d: (typeof reportsSnap.docs)[number]
-  ): { rep: CooksnapReport; targetId: string; ownerId: string } => {
+  const userNameById = new Map<string, string>();
+  usersSnap.docs.forEach((d) => {
+    const name = String(d.data().displayName ?? "").trim();
+    if (name) userNameById.set(d.id, name);
+  });
+
+  const adminNameById = new Map<string, string>();
+  adminsSnap.docs.forEach((d) => {
     const data = d.data();
-    const targetId = String(data.postId ?? data.recipeId ?? "");
-    const ownerId = String(data.postOwnerId ?? data.recipeOwnerId ?? "");
-    const status =
+    const label = String(data.displayName ?? "").trim() || String(data.email ?? "").trim();
+    if (label) adminNameById.set(d.id, label);
+  });
+
+  const postInfoById = new Map<string, { caption: string; authorName: string }>();
+  postsSnap.docs.forEach((d) => {
+    const data = d.data();
+    postInfoById.set(d.id, {
+      caption: String(data.caption ?? ""),
+      authorName: String(data.authorName ?? "Người dùng"),
+    });
+  });
+
+  const recipeInfoById = new Map<string, { title: string; authorName: string }>();
+  recipesSnap.docs.forEach((d) => {
+    const data = d.data();
+    recipeInfoById.set(d.id, {
+      title: String(data.title ?? "Công thức"),
+      authorName: String(data.authorName ?? "Người dùng"),
+    });
+  });
+
+  const toMillis = (ts: unknown): number =>
+    ts instanceof Timestamp ? ts.toMillis() : 0;
+
+  const mapReportDoc = (
+    d: (typeof reportsSnap.docs)[number],
+    targetType: "cooksnap" | "recipe"
+  ): {
+    rep: CooksnapReport;
+    fullItem: AdminReportItem;
+    sortMs: number;
+    targetId: string;
+    ownerId: string;
+  } => {
+    const data = d.data();
+    const targetId = String(
+      targetType === "cooksnap" ? (data.postId ?? "") : (data.recipeId ?? "")
+    );
+    const ownerId = String(
+      targetType === "cooksnap"
+        ? (data.postOwnerId ?? "")
+        : (data.recipeOwnerId ?? "")
+    );
+    const reporterUid = String(data.userId ?? "");
+    const status: CooksnapReport["status"] =
       data.status === "resolved"
         ? "resolved"
         : data.status === "rejected" || data.status === "dismissed"
           ? "dismissed"
           : "pending";
+    const reason = `${String(data.reason ?? "other")}${
+      data.details ? ` — ${String(data.details)}` : ""
+    }`;
+    const createdAt = formatTs(data.createdAt);
+    const reporterName =
+      userNameById.get(reporterUid) ??
+      (String(data.reporterName ?? "").trim() ||
+        reporterUid.slice(0, 12) ||
+        "Người dùng");
+    const handledByRaw = String(data.handledBy ?? "").trim();
+    const handledBy = handledByRaw
+      ? (adminNameById.get(handledByRaw) ??
+        userNameById.get(handledByRaw) ??
+        handledByRaw.slice(0, 14))
+      : undefined;
+    const handledAt = formatTs(data.handledAt) || undefined;
+
+    const livePost =
+      targetType === "cooksnap" ? postInfoById.get(targetId) : undefined;
+    const liveRecipe =
+      targetType === "recipe" ? recipeInfoById.get(targetId) : undefined;
+    const targetExists = Boolean(livePost || liveRecipe);
+    const targetTitle =
+      livePost?.caption ||
+      liveRecipe?.title ||
+      String(
+        data.captionSnapshot ??
+          data.recipeTitle ??
+          data.titleSnapshot ??
+          "(Nội dung đã bị xóa)"
+      );
+    const targetAuthorName =
+      livePost?.authorName ||
+      liveRecipe?.authorName ||
+      userNameById.get(ownerId) ||
+      String(data.authorName ?? "Người dùng");
+
     const rep: CooksnapReport = {
       id: d.id,
-      reporterUid: String(data.userId ?? ""),
-      reporterName: String(data.userId ?? "Người dùng").slice(0, 12),
-      reason: `${String(data.reason ?? "other")}${
-        data.details ? ` — ${String(data.details)}` : ""
-      }`,
+      reporterUid,
+      reporterName,
+      reason,
       status,
-      createdAt: formatTs(data.createdAt),
+      createdAt,
     };
-    return { rep, targetId, ownerId };
+
+    const fullItem: AdminReportItem = {
+      id: d.id,
+      targetType,
+      targetId,
+      targetTitle,
+      targetAuthorName,
+      targetExists,
+      reporterUid,
+      reporterName,
+      reason,
+      status,
+      createdAt,
+      handledBy,
+      handledAt,
+    };
+
+    return { rep, fullItem, sortMs: toMillis(data.createdAt), targetId, ownerId };
   };
 
   const reportsByPost = new Map<string, CooksnapReport[]>();
   const reportsByRecipe = new Map<string, CooksnapReport[]>();
   const reportCountByOwner = new Map<string, number>();
+  const allReportsWithSort: { item: AdminReportItem; sortMs: number }[] = [];
 
   reportsSnap.docs.forEach((d) => {
-    const { rep, targetId, ownerId } = mapReportDoc(d);
+    const { rep, fullItem, sortMs, targetId, ownerId } = mapReportDoc(
+      d,
+      "cooksnap"
+    );
     const arr = reportsByPost.get(targetId) ?? [];
     arr.push(rep);
     reportsByPost.set(targetId, arr);
+    allReportsWithSort.push({ item: fullItem, sortMs });
     if (ownerId) {
       reportCountByOwner.set(ownerId, (reportCountByOwner.get(ownerId) ?? 0) + 1);
     }
   });
 
   recipeReportsSnap.docs.forEach((d) => {
-    const { rep, targetId, ownerId } = mapReportDoc(d);
+    const { rep, fullItem, sortMs, targetId, ownerId } = mapReportDoc(
+      d,
+      "recipe"
+    );
     const arr = reportsByRecipe.get(targetId) ?? [];
     arr.push(rep);
     reportsByRecipe.set(targetId, arr);
+    allReportsWithSort.push({ item: fullItem, sortMs });
     if (ownerId) {
       reportCountByOwner.set(ownerId, (reportCountByOwner.get(ownerId) ?? 0) + 1);
     }
   });
+
+  allReportsWithSort.sort((a, b) => {
+    const ap = a.item.status === "pending" ? 0 : 1;
+    const bp = b.item.status === "pending" ? 0 : 1;
+    if (ap !== bp) return ap - bp;
+    return b.sortMs - a.sortMs;
+  });
+  const reports = allReportsWithSort.map((entry) => entry.item);
 
   const recipesCountByOwner = new Map<string, number>();
   const recipes: AdminRecipe[] = recipesSnap.docs.map((d) => {
@@ -406,6 +525,7 @@ export async function fetchAllAdminData(): Promise<{
     users,
     recipes,
     cooksnaps,
+    reports,
     admins,
     growthData: Array.from(buckets.values()),
   };

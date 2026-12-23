@@ -2,6 +2,7 @@ import {
   BookOpen,
   Camera,
   ChefHat,
+  Flag,
   LayoutDashboard,
   LogOut,
   ShieldCheck,
@@ -23,6 +24,7 @@ const NAV_ITEMS: { id: NavTab; label: string; icon: typeof LayoutDashboard }[] =
   { id: "users", label: "Người dùng", icon: Users },
   { id: "recipes", label: "Công thức", icon: BookOpen },
   { id: "cooksnaps", label: "Cooksnap", icon: Camera },
+  { id: "reports", label: "Báo cáo", icon: Flag },
   { id: "admins", label: "Quản trị viên", icon: ShieldCheck },
 ];
 
@@ -73,6 +75,11 @@ export function Sidebar({
                 {id === "cooksnaps" && pendingReportsCount > 0 && (
                   <span className="min-w-[22px] h-5 px-1.5 rounded-full bg-[#D9534F] text-white text-[11px] font-bold flex items-center justify-center">
                     {pendingReportsCount}
+                  </span>
+                )}
+                {id === "reports" && pendingReportsCount + pendingRecipeReportsCount > 0 && (
+                  <span className="min-w-[22px] h-5 px-1.5 rounded-full bg-[#D9534F] text-white text-[11px] font-bold flex items-center justify-center">
+                    {pendingReportsCount + pendingRecipeReportsCount}
                   </span>
                 )}
               </button>

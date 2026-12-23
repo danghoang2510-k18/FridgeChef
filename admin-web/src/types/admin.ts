@@ -1,4 +1,4 @@
-export type NavTab = "dashboard" | "users" | "recipes" | "cooksnaps" | "admins";
+export type NavTab = "dashboard" | "users" | "recipes" | "cooksnaps" | "reports" | "admins";
 
 export type AuthProvider = "google" | "email" | "facebook";
 
@@ -107,6 +107,22 @@ export interface AdminCooksnap {
   createdAt: string;
   comments: CooksnapComment[];
   reports: CooksnapReport[];
+}
+
+export interface AdminReportItem {
+  id: string;
+  targetType: "cooksnap" | "recipe";
+  targetId: string;
+  targetTitle: string;
+  targetAuthorName: string;
+  targetExists: boolean;
+  reporterUid: string;
+  reporterName: string;
+  reason: string;
+  status: "pending" | "resolved" | "dismissed";
+  createdAt: string;
+  handledBy?: string;
+  handledAt?: string;
 }
 
 export interface DailyGrowthPoint {
