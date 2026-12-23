@@ -1,6 +1,7 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -17,6 +18,8 @@ import com.example.data.model.isPending
 import com.google.firebase.Timestamp
 import java.util.Calendar
 import com.example.data.repository.AdminRepository
+import com.example.data.repository.PublicProfileCounts
+import com.example.data.repository.PublicProfileRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -29,10 +32,12 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class AdminViewModel(application: Application, val uid: String) : AndroidViewModel(application) {
     private val repo = AdminRepository(application)
+    private val profiles = PublicProfileRepository(application)
 
     private fun <T> Flow<T>.asUi(error: String): StateFlow<UiState<T>> =
         map<T, UiState<T>> { UiState.Success(it) }
@@ -54,6 +59,30 @@ class AdminViewModel(application: Application, val uid: String) : AndroidViewMod
     ) { postReports, recipeReports, posts, recipes, users ->
         buildStats(postReports, recipeReports, posts, recipes, users)
     }.asUi("Không tải được số liệu tổng quan.")
+
+    /** Số công thức công khai và Cooksnap đếm thật của từng người, tải khi dòng đó hiện trên màn hình. */
+    private val _userCounts = MutableStateFlow<Map<String, PublicProfileCounts>>(emptyMap())
+    val userCounts: StateFlow<Map<String, PublicProfileCounts>> = _userCounts.asStateFlow()
+
+    private val _commentCounts = MutableStateFlow<Map<String, Long>>(emptyMap())
+    val commentCounts: StateFlow<Map<String, Long>> = _commentCounts.asStateFlow()
+
+    suspend fun loadUserCounts(userId: String) = quietly {
+        val counts = profiles.counts(userId)
+        _userCounts.update { it + (userId to counts) }
+    }
+
+    suspend fun loadCommentCount(postId: String) = quietly {
+        val count = repo.countComments(postId)
+        _commentCounts.update { it + (postId to count) }
+    }
+
+    /** Đếm lỗi thì giữ số cũ, màn hình hiện dấu "—" nếu chưa có số nào. */
+    private suspend fun quietly(action: suspend () -> Unit) {
+        try { action() }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { Log.w("AdminViewModel", "Không đếm được dữ liệu", e) }
+    }
 
     /** Các mục đang xử lý, để làm mờ nút tránh bấm 2 lần. */
     private val _busy = MutableStateFlow<Set<String>>(emptySet())

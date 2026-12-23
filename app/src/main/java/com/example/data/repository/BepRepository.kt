@@ -21,6 +21,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -162,6 +163,26 @@ class BepRepository(private val db: FirebaseFirestore) {
         Result.success(Unit)
     } catch (e: CancellationException) { throw e
     } catch (e: Exception) { Result.failure(e) }
+
+    /**
+     * Admin chỉ xóa được bản công khai, nên bản gốc của chủ công thức vẫn ghi "public" và rules sẽ từ chối
+     * mọi thay đổi trên nó. Chuyển các bản gốc đó về riêng tư. Trả về số công thức đã chuyển.
+     */
+    suspend fun makeOrphanedRecipesPrivate(): Int {
+        val uid = requireUserId()
+        // Đọc thẳng từ máy chủ: cache thiếu dữ liệu khi mất mạng sẽ làm chuyển nhầm. Đọc bản gốc trước bản công khai.
+        val own = userDoc(uid).collection("recipes").whereEqualTo("visibility", "public")
+            .get(Source.SERVER).await().toObjects(UserRecipe::class.java)
+        if (own.isEmpty()) return 0
+        val publishedIds = db.collection("public_recipes").whereEqualTo("userId", uid)
+            .get(Source.SERVER).await().documents.map { it.id }.toSet()
+        return orphanedPublicRecipeIds(own, publishedIds, uid).count { changeRecipeVisibility(it, makePublic = false).isSuccess }
+    }
+
+    /** Đếm bài thật, không dùng users/{uid}.cooksnapsCount vì số đó sai khi admin xóa bài. */
+    fun observeMyCooksnapsCount(): Flow<Int> = flow {
+        emitAll(communityPosts().whereEqualTo("userId", requireUserId()).snapshots().map { it.size() })
+    }
 
     suspend fun migrateLegacyCooksnapLinks() {
         val uid = requireUserId()

@@ -290,6 +290,12 @@ fun ProfileScreen(nav: AppNavigator) {
 
     val profile = (profileState as? UiState.Success)?.data
     val mine = recipes.filter { it.canManageRecipe(vm.uid) }
+    // Đếm dữ liệu thật thay vì recipesCount/cooksnapsCount lưu sẵn trong hồ sơ. null = chưa tải xong.
+    val ownRecipesState by vm.userRecipesState.collectAsStateWithLifecycle()
+    val cooksnapsState by vm.myCooksnapsCount.collectAsStateWithLifecycle()
+    val recipesTotal = mine.size.takeIf { ownRecipesState is UiState.Success }
+    val recipesPublic = mine.count { it.visibility == "public" }
+    val cooksnapsTotal = (cooksnapsState as? UiState.Success)?.data
     val saved = recipes.filter { it.favorite }
     val collections = (collectionsState as? UiState.Success)?.data.orEmpty()
 
@@ -349,8 +355,8 @@ fun ProfileScreen(nav: AppNavigator) {
                     )
                     Spacer(Modifier.height(14.dp))
                     Row(Modifier.fillMaxWidth()) {
-                        Stat("Công thức", profile.recipesCount, Modifier.weight(1f))
-                        Stat("Cooksnap", profile.cooksnapsCount, Modifier.weight(1f))
+                        Stat("Công thức", recipesTotal, Modifier.weight(1f), note = recipesTotal?.let { "$recipesPublic công khai" })
+                        Stat("Cooksnap", cooksnapsTotal, Modifier.weight(1f))
                         Stat("Lượt quét AI", profile.aiScansCount, Modifier.weight(1f))
                     }
                 } else if (profileState is UiState.Error) {
@@ -438,10 +444,11 @@ fun ProfileScreen(nav: AppNavigator) {
 }
 
 @Composable
-private fun Stat(label: String, value: Int, modifier: Modifier = Modifier) {
+private fun Stat(label: String, value: Int?, modifier: Modifier = Modifier, note: String? = null) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value.toString(), style = MaterialTheme.typography.titleLarge)
+        Text(value?.toString() ?: "—", style = MaterialTheme.typography.titleLarge)
         Text(label, style = MaterialTheme.typography.labelSmall, color = BepColors.TextSecondary)
+        if (note != null) Text(note, style = MaterialTheme.typography.labelSmall, color = BepColors.TextSecondary)
     }
 }
 

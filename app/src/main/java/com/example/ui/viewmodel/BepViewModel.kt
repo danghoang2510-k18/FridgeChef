@@ -54,6 +54,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -200,6 +201,9 @@ class BepViewModel(
     val communityPostsState: StateFlow<UiState<List<CommunityPost>>> = repository.observeCommunityPosts()
         .asUiState("Không thể tải bảng tin cộng đồng")
 
+    val myCooksnapsCount: StateFlow<UiState<Int>> = repository.observeMyCooksnapsCount()
+        .asUiState("Không thể đếm Cooksnap")
+
     val notificationsState: StateFlow<UiState<List<AppNotification>>> = repository.observeNotifications()
         .asUiState("Không thể tải thông báo")
 
@@ -286,6 +290,17 @@ class BepViewModel(
 
     init {
         ensureProfile()
+        viewModelScope.launch {
+            signedIn.filter { it }.collect { fixOrphanedRecipes() }
+        }
+    }
+
+    private suspend fun fixOrphanedRecipes() {
+        try {
+            val count = repository.makeOrphanedRecipesPrivate()
+            if (count > 0) _toastEvent.emit("$count công thức đã chuyển về riêng tư vì bản công khai không còn.")
+        } catch (e: CancellationException) { throw e
+        } catch (e: Exception) { Log.w(TAG, "Orphaned recipe check failed", e) }
     }
 
     private fun ensureProfile() {

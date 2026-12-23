@@ -20,6 +20,10 @@ fun UserRecipe.canManageRecipe(uid: String): Boolean = source == "user" &&
 
 fun UserRecipe.managedRecipeId(): String = originalRecipeId.ifBlank { id }
 
+/** Bản gốc còn ghi "public" nhưng document trong public_recipes đã mất (ví dụ admin đã xóa). */
+internal fun orphanedPublicRecipeIds(own: List<UserRecipe>, publishedIds: Set<String>, uid: String): List<String> =
+    own.filter { it.visibility == "public" && "${uid}_${it.id}" !in publishedIds }.map { it.id }
+
 /** A changed vote replaces its old value rather than incrementing the number of voters. */
 fun nextRecipeRating(previous: RecipeRatingSummary, stars: Int): RecipeRatingSummary {
     require(stars in 1..5)

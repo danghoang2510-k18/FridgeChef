@@ -9,6 +9,7 @@ import com.example.data.model.AdminUser
 import com.example.data.model.CommunityPost
 import com.example.data.model.UserRecipe
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.AggregateSource
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
@@ -66,6 +67,11 @@ class AdminRepository(context: Context) {
     fun observeAdmins(): Flow<List<AdminMember>> =
         db.collection("admins").snapshots().map { it.toObjects(AdminMember::class.java) }
 
+    /** Đếm bình luận thật, tối đa [COMMENT_COUNT_LIMIT] vì rules chỉ cho đọc 100 bình luận một lần. */
+    suspend fun countComments(postId: String): Long =
+        db.collection("community_posts").document(postId).collection("comments")
+            .limit(COMMENT_COUNT_LIMIT).count().get(AggregateSource.SERVER).await().count
+
     // ---- Ghi dữ liệu ----
 
     suspend fun deletePost(postId: String) {
@@ -104,5 +110,9 @@ class AdminRepository(context: Context) {
     suspend fun setBanned(userId: String, banned: Boolean) {
         require(userId != myUid()) { "Không thể tự khóa tài khoản của mình." }
         db.collection("users").document(userId).update("banned", banned).await()
+    }
+
+    companion object {
+        const val COMMENT_COUNT_LIMIT = 100L
     }
 }
