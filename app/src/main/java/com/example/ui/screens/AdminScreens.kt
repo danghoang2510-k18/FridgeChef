@@ -2,16 +2,17 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -26,20 +27,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.model.AdminContributor
 import com.example.data.model.AdminDayPoint
-import com.example.data.model.AdminMember
-import com.example.data.model.AdminReport
+import com.example.data.model.AdminReportItem
 import com.example.data.model.AdminStats
 import com.example.data.model.AdminUser
 import com.example.data.model.CommunityPost
+import com.example.data.model.ReportStatus
+import com.example.data.model.ReportTarget
 import com.example.data.model.UiState
-import com.example.data.model.isPending
+import com.example.data.model.UserRecipe
 import com.example.data.model.reportReasonLabel
-import com.example.data.repository.AdminRepository
+import com.example.data.repository.PostComment
 import com.example.ui.components.BepCard
+import com.example.ui.components.BepFilterChip
 import com.example.ui.components.BepTopBar
 import com.example.ui.components.EmptyState
-import com.example.ui.components.RecipeImage
 import com.example.ui.components.ScreenPadding
 import com.example.ui.navigation.AppNavigator
 import com.example.ui.theme.BepColors
@@ -48,20 +51,105 @@ import com.example.ui.viewmodel.AdminViewModelFactory
 import com.google.firebase.Timestamp
 import java.text.SimpleDateFormat
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /** Hộp thoại xác nhận dùng chung cho các thao tác không hoàn tác được. */
-private data class AdminConfirm(val title: String, val text: String, val confirmLabel: String, val action: () -> Unit)
+internal data class AdminConfirm(val title: String, val text: String, val confirmLabel: String, val action: () -> Unit)
 
-private val adminTabs = listOf("Tổng quan", "Báo cáo", "Bài đăng", "Người dùng", "Quản trị viên")
+/** Thứ tự và tên tab giống thanh bên của web admin. */
+internal enum class AdminTab(val title: String) {
+    OVERVIEW("Tổng quan"), USERS("Người dùng"), RECIPES("Công thức"),
+    COOKSNAPS("Cooksnap"), REPORTS("Báo cáo"), ADMINS("Quản trị viên")
+}
+
+/** Những thao tác các tab và bảng chi tiết dùng chung, để chỗ nào cũng hỏi xác nhận giống nhau. */
+internal class AdminActions(
+    val nav: AppNavigator,
+    val admin: AdminViewModel,
+    val myUid: String,
+    val confirm: (AdminConfirm) -> Unit,
+    val openPost: (String) -> Unit,
+    val openRecipe: (String) -> Unit,
+    val openUser: (String) -> Unit
+) {
+    fun dismissReport(item: AdminReportItem) = admin.resolveReport(item, "rejected", deleteTarget = false)
+
+    /** Nội dung đã bị xóa từ trước: chỉ còn việc đóng phiếu. */
+    fun closeReport(item: AdminReportItem) = admin.resolveReport(item, "resolved", deleteTarget = false)
+
+    fun deleteReported(item: AdminReportItem) {
+        val isRecipe = item.target == ReportTarget.RECIPE
+        confirm(
+            AdminConfirm(
+                if (isRecipe) "Xóa công thức bị báo cáo?" else "Xóa bài bị báo cáo?",
+                if (isRecipe) "Công thức sẽ bị xóa vĩnh viễn khỏi danh mục công khai và phiếu báo cáo được lưu lại với trạng thái đã xử lý."
+                else "Bài đăng sẽ bị xóa vĩnh viễn và phiếu báo cáo được lưu lại với trạng thái đã xử lý.",
+                if (isRecipe) "Xóa công thức" else "Xóa bài"
+            ) { admin.resolveReport(item, "resolved", deleteTarget = true) }
+        )
+    }
+
+    fun deletePost(post: CommunityPost) = confirm(
+        AdminConfirm(
+            "Xóa bài đăng?", "Bài của ${post.authorName.ifBlank { "người dùng" }} sẽ bị xóa vĩnh viễn.", "Xóa bài"
+        ) { admin.deletePost(post.id) }
+    )
+
+    fun deleteRecipe(recipe: UserRecipe) = confirm(
+        AdminConfirm(
+            "Xóa công thức “${recipe.title}”?", "Công thức sẽ bị gỡ vĩnh viễn khỏi danh mục công khai.", "Xóa công thức"
+        ) { admin.deleteRecipe(recipe.id) }
+    )
+
+    fun deleteComment(postId: String, comment: PostComment) = confirm(
+        AdminConfirm(
+            "Xóa bình luận?", "Bình luận của ${comment.authorName.ifBlank { "người dùng" }} sẽ bị xóa vĩnh viễn.", "Xóa"
+        ) { admin.deleteComment(postId, comment.id) }
+    )
+
+    fun toggleBan(user: AdminUser) {
+        val action = if (user.banned) "Mở khóa" else "Khóa"
+        val name = user.displayName.ifBlank { "Người dùng" }
+        confirm(
+            AdminConfirm(
+                "$action tài khoản “$name”?",
+                if (user.banned) "$name sẽ dùng lại app bình thường."
+                else "$name sẽ không thể đăng bài, bình luận hay chỉnh sửa dữ liệu.",
+                action
+            ) { admin.setBanned(user, !user.banned) }
+        )
+    }
+
+    fun grantAdmin(userId: String, email: String, displayName: String) = confirm(
+        AdminConfirm(
+            "Cấp quyền quản trị?",
+            "${displayName.ifBlank { userId }} sẽ xem được báo cáo, xóa nội dung và quản lý người dùng.",
+            "Cấp quyền"
+        ) { admin.grantAdmin(userId, email, displayName) }
+    )
+
+    fun revokeAdmin(userId: String, name: String) = confirm(
+        AdminConfirm(
+            "Gỡ quyền quản trị?", "${name.ifBlank { userId }} sẽ trở thành người dùng thường.", "Gỡ quyền"
+        ) { admin.revokeAdmin(userId) }
+    )
+}
 
 /**
- * Trang quản trị: 5 tab dùng chung một AdminViewModel.
- * Dữ liệu lắng nghe realtime nên thay đổi từ web admin hiện ngay ở đây và ngược lại.
+ * Trang quản trị: các tab dùng chung một AdminViewModel.
+ * Dữ liệu lắng nghe realtime nên thay đổi từ web admin hiện ngay ở đây.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AdminScreen(nav: AppNavigator) {
     val isAdmin by nav.viewModel.isAdmin.collectAsStateWithLifecycle()
+    if (!isAdmin) {
+        Column(Modifier.fillMaxSize().background(BepColors.Background)) {
+            BepTopBar("Quản trị", nav::popBack)
+            EmptyState("Tài khoản này không có quyền quản trị.")
+        }
+        return
+    }
+
     val myUid = nav.viewModel.uid
     val admin: AdminViewModel = viewModel(
         key = "admin_$myUid",
@@ -69,87 +157,94 @@ fun AdminScreen(nav: AppNavigator) {
     )
     val reports by admin.reports.collectAsStateWithLifecycle()
     val posts by admin.posts.collectAsStateWithLifecycle()
+    val olderPosts by admin.olderPosts.collectAsStateWithLifecycle()
+    val recipes by admin.recipes.collectAsStateWithLifecycle()
     val users by admin.users.collectAsStateWithLifecycle()
     val admins by admin.admins.collectAsStateWithLifecycle()
     val stats by admin.stats.collectAsStateWithLifecycle()
     val busy by admin.busy.collectAsStateWithLifecycle()
 
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(AdminTab.OVERVIEW) }
     var confirm by remember { mutableStateOf<AdminConfirm?>(null) }
+    var openPostId by rememberSaveable { mutableStateOf<String?>(null) }
+    var openRecipeId by rememberSaveable { mutableStateOf<String?>(null) }
+    var openUserId by rememberSaveable { mutableStateOf<String?>(null) }
+    val tabStates = rememberSaveableStateHolder()
+
+    val actions = remember(nav, admin) {
+        AdminActions(
+            nav, admin, myUid,
+            confirm = { confirm = it },
+            openPost = { openPostId = it },
+            openRecipe = { openRecipeId = it },
+            openUser = { openUserId = it }
+        )
+    }
 
     LaunchedEffect(admin) { admin.messages.collect { nav.showMessage(it) } }
 
+    val allReports = reports.dataOrEmpty()
+    val pendingPosts = allReports.count { it.isPending && it.target == ReportTarget.COOKSNAP }
+    val pendingRecipes = allReports.count { it.isPending && it.target == ReportTarget.RECIPE }
+
     Column(Modifier.fillMaxSize().background(BepColors.Background)) {
         BepTopBar("Quản trị", nav::popBack)
-
-        if (!isAdmin) {
-            EmptyState("Tài khoản này không có quyền quản trị.")
-            return@Column
-        }
-
-        val pendingCount = (reports as? UiState.Success)?.data?.count { it.isPending() } ?: 0
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = ScreenPadding),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            adminTabs.forEachIndexed { index, title ->
+            AdminTab.entries.forEach { item ->
+                val badge = when (item) {
+                    AdminTab.RECIPES -> pendingRecipes
+                    AdminTab.COOKSNAPS -> pendingPosts
+                    AdminTab.REPORTS -> pendingPosts + pendingRecipes
+                    else -> 0
+                }
                 FilterChip(
-                    selected = tab == index,
-                    onClick = { tab = index },
-                    label = { Text(if (index == 1 && pendingCount > 0) "$title ($pendingCount)" else title) }
+                    selected = tab == item,
+                    onClick = { tab = item },
+                    label = { Text(if (badge > 0) "${item.title} ($badge)" else item.title) }
                 )
             }
         }
         Spacer(Modifier.height(8.dp))
 
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = ScreenPadding, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        // Giữ lại ô tìm kiếm, bộ lọc và vị trí cuộn của từng tab khi chuyển qua lại
+        tabStates.SaveableStateProvider(tab.name) {
             when (tab) {
-                0 -> overviewTab(stats, onOpenTab = { tab = it })
-                1 -> reportsTab(reports, busy, nav,
-                    onReject = { r -> admin.resolveReport(r, status = "rejected", deletePost = false) },
-                    onDelete = { r ->
-                        confirm = AdminConfirm(
-                            "Xóa bài bị báo cáo?",
-                            "Bài đăng sẽ bị xóa vĩnh viễn và báo cáo được đánh dấu đã xử lý.",
-                            "Xóa bài"
-                        ) { admin.resolveReport(r, status = "resolved", deletePost = true) }
-                    })
-                2 -> postsTab(posts, admin, busy, nav) { post ->
-                    confirm = AdminConfirm(
-                        "Xóa bài đăng?",
-                        "Bài của ${post.authorName.ifBlank { "người dùng" }} sẽ bị xóa vĩnh viễn.",
-                        "Xóa"
-                    ) { admin.deletePost(post.id) }
-                }
-                3 -> usersTab(users, admins, admin, busy, myUid, nav,
-                    onToggleBan = { u ->
-                        val action = if (u.banned) "Mở khóa" else "Khóa"
-                        confirm = AdminConfirm(
-                            "$action tài khoản?",
-                            if (u.banned) "${u.displayName} sẽ dùng lại app bình thường."
-                            else "${u.displayName} sẽ không thể đăng bài, bình luận hay chỉnh sửa dữ liệu.",
-                            action
-                        ) { admin.setBanned(u, !u.banned) }
-                    },
-                    onToggleAdmin = { u, isMemberAdmin ->
-                        confirm = if (isMemberAdmin) AdminConfirm(
-                            "Gỡ quyền quản trị?", "${u.displayName} sẽ trở thành người dùng thường.", "Gỡ quyền"
-                        ) { admin.revokeAdmin(u.id) }
-                        else AdminConfirm(
-                            "Cấp quyền quản trị?", "${u.displayName} sẽ xem được báo cáo, xóa bài và quản lý người dùng.", "Cấp quyền"
-                        ) { admin.grantAdmin(u) }
-                    })
-                else -> adminsTab(admins, busy, myUid) { m ->
-                    confirm = AdminConfirm(
-                        "Gỡ quyền quản trị?", "${m.displayName.ifBlank { m.email }} sẽ trở thành người dùng thường.", "Gỡ quyền"
-                    ) { admin.revokeAdmin(m.id) }
-                }
+                AdminTab.OVERVIEW -> OverviewTab(stats, actions, onOpenTab = { tab = it })
+                AdminTab.USERS -> UsersTab(users, admins, allReports, busy, actions)
+                AdminTab.RECIPES -> RecipesTab(recipes, allReports, busy, actions)
+                AdminTab.COOKSNAPS -> CooksnapsTab(posts, reports, busy, actions)
+                AdminTab.REPORTS -> ReportsTab(reports, busy, actions)
+                AdminTab.ADMINS -> AdminsTab(admins, busy, actions, onOpenUsers = { tab = AdminTab.USERS })
             }
         }
+    }
+
+    val userList = users.dataOrEmpty()
+    val postList = posts.dataOrEmpty()
+    val recipeList = recipes.dataOrEmpty()
+
+    // Nội dung bị xóa thì không còn tìm thấy ở đây nữa, bảng chi tiết tự đóng
+    userList.firstOrNull { it.id == openUserId }?.let { user ->
+        UserSheet(
+            user, recipeList.filter { it.userId == user.id }, postList.filter { it.userId == user.id },
+            allReports.count { it.ownerId == user.id }, busy, actions, onDismiss = { openUserId = null }
+        )
+    }
+    recipeList.firstOrNull { it.id == openRecipeId }?.let { recipe ->
+        RecipeSheet(
+            recipe, allReports.filter { it.target == ReportTarget.RECIPE && it.targetId == recipe.id },
+            busy, actions, onDismiss = { openRecipeId = null }
+        )
+    }
+    openPostId?.let { id -> postList.firstOrNull { it.id == id } ?: olderPosts[id] }?.let { post ->
+        CooksnapSheet(
+            post, userList.firstOrNull { it.id == post.userId },
+            allReports.filter { it.target == ReportTarget.COOKSNAP && it.targetId == post.id },
+            busy, actions, onDismiss = { openPostId = null }
+        )
     }
 
     confirm?.let { c ->
@@ -175,15 +270,18 @@ private val CategoryColors = listOf(
     Color(0xFFA23F09), Color(0xFF366945), Color(0xFF845400), Color(0xFF4F5D75), Color(0xFF8F4F3F)
 )
 
-/** Giống trang Tổng quan của web admin: 4 thẻ số liệu, 2 biểu đồ, báo cáo mới cần duyệt. */
-private fun LazyListScope.overviewTab(state: UiState<AdminStats>, onOpenTab: (Int) -> Unit) {
+/** Giống trang Tổng quan của web admin: 4 thẻ số liệu, biểu đồ, báo cáo mới, nguồn công thức, thành viên tích cực. */
+@Composable
+private fun OverviewTab(state: UiState<AdminStats>, actions: AdminActions, onOpenTab: (AdminTab) -> Unit) = AdminList {
     when (state) {
         is UiState.Success -> {
             val s = state.data
             item(key = "ov_kpi") { KpiGrid(s, onOpenTab) }
             item(key = "ov_growth") { GrowthCard(s.last7Days) }
             item(key = "ov_category") { CategoryCard(s.categories) }
-            item(key = "ov_reports") { RecentReportsCard(s.recentPending, onOpenTab) }
+            item(key = "ov_reports") { RecentReportsCard(s.recentPending, actions, onOpenTab) }
+            item(key = "ov_sources") { SourceCard(s.sources) }
+            item(key = "ov_top") { ContributorsCard(s.topContributors, actions) }
         }
         is UiState.Error -> item { Text(state.message, color = BepColors.Error) }
         else -> item {
@@ -193,30 +291,30 @@ private fun LazyListScope.overviewTab(state: UiState<AdminStats>, onOpenTab: (In
 }
 
 @Composable
-private fun KpiGrid(s: AdminStats, onOpenTab: (Int) -> Unit) {
+private fun KpiGrid(s: AdminStats, onOpenTab: (AdminTab) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             KpiCard(
                 "Tổng người dùng", s.usersCount.toString(),
                 if (s.bannedCount > 0) "${s.bannedCount} tài khoản đang bị khóa" else "Không có tài khoản bị khóa",
                 BepColors.Primary, Modifier.weight(1f)
-            ) { onOpenTab(3) }
+            ) { onOpenTab(AdminTab.USERS) }
             KpiCard(
-                "Công thức công khai", s.publicRecipesCount.toString(), "Đang hiện ở Khám phá",
-                BepColors.Secondary, Modifier.weight(1f), onClick = null
-            )
+                "Công thức công khai", s.publicRecipesCount.toString(), "${s.userRecipesCount} do người dùng tạo",
+                BepColors.Secondary, Modifier.weight(1f)
+            ) { onOpenTab(AdminTab.RECIPES) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             KpiCard(
                 "Bài Cooksnap", if (s.postsCapped) "${s.postsCount}+" else s.postsCount.toString(),
                 if (s.postsCapped) "Chỉ đếm 100 bài mới nhất" else "Trong cộng đồng",
                 BepColors.Tertiary, Modifier.weight(1f)
-            ) { onOpenTab(2) }
+            ) { onOpenTab(AdminTab.COOKSNAPS) }
             KpiCard(
                 "Báo cáo chờ xử lý", (s.pendingPostReports + s.pendingRecipeReports).toString(),
                 "${s.pendingPostReports} bài · ${s.pendingRecipeReports} công thức",
                 BepColors.Error, Modifier.weight(1f)
-            ) { onOpenTab(1) }
+            ) { onOpenTab(AdminTab.REPORTS) }
         }
     }
 }
@@ -330,12 +428,12 @@ private fun CategoryCard(categories: List<Pair<String, Int>>) {
 }
 
 @Composable
-private fun RecentReportsCard(reports: List<AdminReport>, onOpenTab: (Int) -> Unit) {
+private fun RecentReportsCard(reports: List<AdminReportItem>, actions: AdminActions, onOpenTab: (AdminTab) -> Unit) {
     BepCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Báo cáo mới cần duyệt", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                TextButton({ onOpenTab(1) }) { Text("Xem tất cả") }
+                TextButton({ onOpenTab(AdminTab.REPORTS) }) { Text("Xem tất cả") }
             }
             if (reports.isEmpty()) {
                 Text("Không có báo cáo nào đang chờ.", style = MaterialTheme.typography.bodySmall, color = BepColors.TextSecondary)
@@ -343,15 +441,65 @@ private fun RecentReportsCard(reports: List<AdminReport>, onOpenTab: (Int) -> Un
             reports.forEach { r ->
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(reportReasonLabel(r.reason), style = MaterialTheme.typography.titleSmall)
+                        Text(reportReasonLabel(r.report.reason), style = MaterialTheme.typography.titleSmall)
                         Text(
-                            r.captionSnapshot.ifBlank { "(Bài không có chú thích)" },
+                            "${r.target.label}: ${r.title}",
                             style = MaterialTheme.typography.bodySmall, color = BepColors.OnSurfaceVariant,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
-                        Text(formatTime(r.createdAt), style = MaterialTheme.typography.labelSmall, color = BepColors.TextSecondary)
+                        Text(
+                            "Báo bởi ${r.reporterName} · ${formatTime(r.report.createdAt)}",
+                            style = MaterialTheme.typography.labelSmall, color = BepColors.TextSecondary
+                        )
                     }
-                    StatusBadge(r.status)
+                    TextButton({
+                        if (r.targetExists) actions.openTarget(r) else onOpenTab(AdminTab.REPORTS)
+                    }) { Text("Xử lý") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourceCard(sources: List<Pair<String, Int>>) {
+    BepCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Nguồn công thức", style = MaterialTheme.typography.titleMedium)
+            val total = sources.sumOf { it.second }
+            sources.forEachIndexed { i, (name, count) ->
+                val fraction = if (total == 0) 0f else count.toFloat() / total
+                Column {
+                    Row {
+                        Text(name, style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
+                        Text("$count (${(fraction * 100).roundToInt()}%)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(50)).background(BepColors.SurfaceContainer)) {
+                        Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(CategoryColors[i % CategoryColors.size]))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContributorsCard(people: List<AdminContributor>, actions: AdminActions) {
+    BepCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text("Thành viên tích cực nhất", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            if (people.isEmpty()) {
+                Text("Chưa có ai đăng bài.", style = MaterialTheme.typography.bodySmall, color = BepColors.TextSecondary)
+            }
+            people.forEach { p ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { actions.openUser(p.userId) }.padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(p.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${p.recipes} công thức · ${p.cooksnaps} Cooksnap", style = MaterialTheme.typography.labelSmall, color = BepColors.TextSecondary)
                 }
             }
         }
@@ -367,186 +515,44 @@ private fun LegendDot(color: Color, text: String) {
     }
 }
 
-// ---------- Tab Báo cáo ----------
+// ---------- Thành phần dùng chung ----------
 
-private fun LazyListScope.reportsTab(
-    state: UiState<List<AdminReport>>,
-    busy: Set<String>,
-    nav: AppNavigator,
-    onReject: (AdminReport) -> Unit,
-    onDelete: (AdminReport) -> Unit
-) = stateContent(state, "Chưa có báo cáo nào.") { list ->
-    val sorted = list.sortedWith(compareBy<AdminReport> { !it.isPending() }.thenByDescending { it.createdAt?.seconds ?: 0L })
-    items(sorted, key = { it.id }) { r ->
-        BepCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(reportReasonLabel(r.reason), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    StatusBadge(r.status)
-                }
-                Text(formatTime(r.createdAt), style = MaterialTheme.typography.bodySmall, color = BepColors.TextSecondary)
-                if (r.details.isNotBlank()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text("Ghi chú của người báo cáo: ${r.details}", style = MaterialTheme.typography.bodyMedium)
-                }
-                Spacer(Modifier.height(10.dp))
-                Row {
-                    if (r.imageSnapshot.isNotBlank()) {
-                        RecipeImage(r.imageSnapshot, Modifier.size(72.dp).clip(RoundedCornerShape(12.dp)))
-                        Spacer(Modifier.width(10.dp))
-                    }
-                    Text(
-                        r.captionSnapshot.ifBlank { "(Bài không có chú thích)" },
-                        style = MaterialTheme.typography.bodyMedium, color = BepColors.OnSurfaceVariant,
-                        maxLines = 4, overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton({ nav.openPost(r.postId) }) { Text("Xem bài") }
-                    if (r.isPending()) {
-                        val working = r.id in busy
-                        TextButton(enabled = !working, onClick = { onReject(r) }) { Text("Bỏ qua") }
-                        TextButton(enabled = !working, onClick = { onDelete(r) }) { Text("Xóa bài", color = BepColors.Error) }
-                    }
-                }
-            }
-        }
-    }
-}
+internal val ReportTarget.label: String get() = if (this == ReportTarget.RECIPE) "Công thức" else "Cooksnap"
 
-// ---------- Tab Bài đăng ----------
+internal fun AdminActions.openTarget(item: AdminReportItem) =
+    if (item.target == ReportTarget.RECIPE) openRecipe(item.targetId) else openPost(item.targetId)
 
-private fun LazyListScope.postsTab(
-    state: UiState<List<CommunityPost>>,
-    admin: AdminViewModel,
-    busy: Set<String>,
-    nav: AppNavigator,
-    onDelete: (CommunityPost) -> Unit
-) = stateContent(state, "Chưa có bài đăng nào.") { list ->
-    items(list, key = { it.id }) { post ->
-        val commentCounts by admin.commentCounts.collectAsStateWithLifecycle()
-        LaunchedEffect(post.id) { admin.loadCommentCount(post.id) }
-        val comments = commentCounts[post.id]?.let { if (it >= AdminRepository.COMMENT_COUNT_LIMIT) "$it+" else "$it" } ?: "—"
-        BepCard(Modifier.fillMaxWidth()) {
-            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                RecipeImage(post.imageKey, Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)))
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(post.authorName.ifBlank { "Người dùng" }, style = MaterialTheme.typography.titleSmall)
-                    Text(post.caption, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        "${formatTime(post.createdAt)} · ${post.likesCount} thích · $comments bình luận",
-                        style = MaterialTheme.typography.labelSmall, color = BepColors.TextSecondary
-                    )
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    TextButton({ nav.openPost(post.id) }) { Text("Xem") }
-                    TextButton(enabled = post.id !in busy, onClick = { onDelete(post) }) { Text("Xóa", color = BepColors.Error) }
-                }
-            }
-        }
-    }
-}
-
-// ---------- Tab Người dùng ----------
-
-private fun LazyListScope.usersTab(
-    state: UiState<List<AdminUser>>,
-    adminsState: UiState<List<AdminMember>>,
-    admin: AdminViewModel,
-    busy: Set<String>,
-    myUid: String,
-    nav: AppNavigator,
-    onToggleBan: (AdminUser) -> Unit,
-    onToggleAdmin: (AdminUser, Boolean) -> Unit
-) {
-    val adminIds = (adminsState as? UiState.Success)?.data?.map { it.id }?.toSet().orEmpty()
-    item(key = "users_search") { UsersTabHint() }
-    stateContent(state, "Chưa có người dùng nào.") { list ->
-        items(list, key = { it.id }) { u ->
-            val userCounts by admin.userCounts.collectAsStateWithLifecycle()
-            LaunchedEffect(u.id) { admin.loadUserCounts(u.id) }
-            val counts = userCounts[u.id]
-            val isMe = u.id == myUid
-            val isMemberAdmin = u.id in adminIds
-            val working = "user:${u.id}" in busy
-            BepCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            u.displayName.ifBlank { "Người dùng" } + if (isMe) " (bạn)" else "",
-                            style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f)
-                        )
-                        if (isMemberAdmin) SmallBadge("Admin", BepColors.Secondary, BepColors.SecondaryLight)
-                        if (u.banned) { Spacer(Modifier.width(6.dp)); SmallBadge("Đã khóa", BepColors.Error, BepColors.ErrorContainer) }
-                    }
-                    Text(
-                        "${counts?.recipes ?: "—"} công thức công khai · ${counts?.cooksnaps ?: "—"} Cooksnap · tham gia ${formatTime(u.createdAt)}",
-                        style = MaterialTheme.typography.labelSmall, color = BepColors.TextSecondary
-                    )
-                    Text("UID: ${u.id}", style = MaterialTheme.typography.labelSmall, color = BepColors.TextSecondary)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton({ nav.openAuthor(u.id, u.displayName.ifBlank { "Người dùng" }) }) { Text("Trang cá nhân") }
-                        if (!isMe) {
-                            TextButton(enabled = !working, onClick = { onToggleBan(u) }) {
-                                Text(if (u.banned) "Mở khóa" else "Khóa", color = if (u.banned) BepColors.Secondary else BepColors.Error)
-                            }
-                            TextButton(enabled = !working, onClick = { onToggleAdmin(u, isMemberAdmin) }) {
-                                Text(if (isMemberAdmin) "Gỡ admin" else "Cấp admin")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
+internal fun <T> UiState<List<T>>.dataOrEmpty(): List<T> = (this as? UiState.Success)?.data.orEmpty()
 
 @Composable
-private fun UsersTabHint() {
-    Text(
-        "Khóa tài khoản chặn người đó ghi dữ liệu. Không thể tự khóa hoặc tự gỡ quyền của chính mình.",
-        style = MaterialTheme.typography.bodySmall, color = BepColors.TextSecondary
+internal fun AdminList(content: LazyListScope.() -> Unit) {
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = ScreenPadding, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        content = content
     )
 }
 
-// ---------- Tab Quản trị viên ----------
+@Composable
+internal fun AdminSearchField(value: String, onChange: (String) -> Unit, hint: String) {
+    OutlinedTextField(
+        value, onChange, Modifier.fillMaxWidth(),
+        placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        singleLine = true, shape = RoundedCornerShape(16.dp)
+    )
+}
 
-private fun LazyListScope.adminsTab(
-    state: UiState<List<AdminMember>>,
-    busy: Set<String>,
-    myUid: String,
-    onRevoke: (AdminMember) -> Unit
-) {
-    item(key = "admins_hint") {
-        Text(
-            "Muốn cấp quyền cho ai, vào tab Người dùng và bấm \"Cấp admin\".",
-            style = MaterialTheme.typography.bodySmall, color = BepColors.TextSecondary
-        )
-    }
-    stateContent(state, "Chưa có quản trị viên.") { list ->
-        items(list, key = { it.id }) { m ->
-            BepCard(Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(m.displayName.ifBlank { "Quản trị viên" } + if (m.id == myUid) " (bạn)" else "", style = MaterialTheme.typography.titleSmall)
-                        if (m.email.isNotBlank()) Text(m.email, style = MaterialTheme.typography.bodySmall)
-                        Text("Từ ${formatTime(m.createdAt)}", style = MaterialTheme.typography.labelSmall, color = BepColors.TextSecondary)
-                    }
-                    if (m.id != myUid) {
-                        TextButton(enabled = "user:${m.id}" !in busy, onClick = { onRevoke(m) }) { Text("Gỡ quyền", color = BepColors.Error) }
-                    }
-                }
-            }
-        }
+/** Một hàng nút chọn; mỗi lựa chọn là cặp (giá trị, nhãn hiển thị). */
+@Composable
+internal fun AdminFilterRow(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { (value, label) -> BepFilterChip(label, value == selected, { onSelect(value) }) }
     }
 }
 
-// ---------- Thành phần dùng chung ----------
-
 /** Hiện loading / lỗi / danh sách rỗng giống nhau cho mọi tab. */
-private fun <T> LazyListScope.stateContent(
+internal fun <T> LazyListScope.stateContent(
     state: UiState<List<T>>,
     emptyText: String,
     content: LazyListScope.(List<T>) -> Unit
@@ -561,14 +567,14 @@ private fun <T> LazyListScope.stateContent(
 }
 
 @Composable
-private fun StatusBadge(status: String) = when (status.trim().lowercase()) {
-    "resolved" -> SmallBadge("Đã xử lý", BepColors.Secondary, BepColors.SecondaryLight)
-    "rejected" -> SmallBadge("Đã bỏ qua", BepColors.TextSecondary, BepColors.SurfaceContainer)
-    else -> SmallBadge("Chờ xử lý", BepColors.Tertiary, BepColors.TertiaryFixed)
+internal fun StatusBadge(status: ReportStatus) = when (status) {
+    ReportStatus.RESOLVED -> SmallBadge("Đã xử lý", BepColors.Secondary, BepColors.SecondaryLight)
+    ReportStatus.DISMISSED -> SmallBadge("Đã bỏ qua", BepColors.TextSecondary, BepColors.SurfaceContainer)
+    ReportStatus.PENDING -> SmallBadge("Chờ xử lý", BepColors.Tertiary, BepColors.TertiaryFixed)
 }
 
 @Composable
-private fun SmallBadge(text: String, color: Color, background: Color) {
+internal fun SmallBadge(text: String, color: Color, background: Color) {
     Text(
         text,
         style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = color,
@@ -576,5 +582,5 @@ private fun SmallBadge(text: String, color: Color, background: Color) {
     )
 }
 
-private fun formatTime(ts: Timestamp?): String =
+internal fun formatTime(ts: Timestamp?): String =
     ts?.toDate()?.let { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("vi", "VN")).format(it) } ?: "--"
