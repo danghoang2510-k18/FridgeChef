@@ -7,6 +7,7 @@ import com.example.data.model.AdminMember
 import com.example.data.model.AdminReport
 import com.example.data.model.AdminUser
 import com.example.data.model.CommunityPost
+import com.example.data.model.ReportTarget
 import com.example.data.model.UserRecipe
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.AggregateSource
@@ -44,24 +45,28 @@ class AdminRepository(context: Context) {
             .orderBy("createdAt", Query.Direction.DESCENDING).limit(200)
             .snapshots().map { it.toObjects(AdminReport::class.java) }
 
-    // Rules của community_posts chỉ cho list tối đa 100 bài một lần
+    // Rules của community_posts chỉ cho list tối đa 100 bài một lần (POSTS_LIMIT)
     fun observePosts(): Flow<List<CommunityPost>> =
         db.collection("community_posts")
-            .orderBy("createdAt", Query.Direction.DESCENDING).limit(100)
+            .orderBy("createdAt", Query.Direction.DESCENDING).limit(POSTS_LIMIT.toLong())
             .snapshots().map { it.toObjects(CommunityPost::class.java) }
+
+    /** Đọc một bài theo id, null nếu bài đã bị xóa. Dùng khi bài bị báo cáo cũ hơn [POSTS_LIMIT] bài mới nhất. */
+    suspend fun findPost(postId: String): CommunityPost? =
+        db.collection("community_posts").document(postId).get().await().toObject(CommunityPost::class.java)
 
     fun observeUsers(): Flow<List<AdminUser>> =
         db.collection("users").limit(500)
             .snapshots().map { snap -> snap.toObjects(AdminUser::class.java).sortedBy { it.displayName.lowercase() } }
 
-    /** Công thức công khai, dùng cho số liệu và biểu đồ danh mục ở tab Tổng quan. */
+    /** Công thức công khai, dùng cho tab Công thức và số liệu ở tab Tổng quan. */
     fun observePublicRecipes(): Flow<List<UserRecipe>> =
         db.collection("public_recipes").limit(500)
             .snapshots().map { it.toObjects(UserRecipe::class.java) }
 
-    /** Báo cáo công thức (web admin của Kha dùng). Chỉ cần status/createdAt nên dùng lại AdminReport. */
     fun observeRecipeReports(): Flow<List<AdminReport>> =
-        db.collection("recipe_reports").limit(200)
+        db.collection("recipe_reports")
+            .orderBy("createdAt", Query.Direction.DESCENDING).limit(200)
             .snapshots().map { it.toObjects(AdminReport::class.java) }
 
     fun observeAdmins(): Flow<List<AdminMember>> =
@@ -78,10 +83,15 @@ class AdminRepository(context: Context) {
         db.collection("community_posts").document(postId).delete().await()
     }
 
-    /** status: "resolved" (đã xử lý) hoặc "rejected" (bỏ qua). */
-    suspend fun resolveReport(report: AdminReport, status: String, deletePost: Boolean) {
-        if (deletePost) deletePost(report.postId)
-        db.collection("community_reports").document(report.id).update(
+    /** Gỡ khỏi danh mục công khai. Bản gốc trong sổ tay của tác giả vẫn còn. */
+    suspend fun deletePublicRecipe(recipeId: String) {
+        db.collection("public_recipes").document(recipeId).delete().await()
+    }
+
+    /** Đóng phiếu báo cáo. status: "resolved" (đã xử lý) hoặc "rejected" (bỏ qua). */
+    suspend fun closeReport(target: ReportTarget, reportId: String, status: String) {
+        val collection = if (target == ReportTarget.RECIPE) "recipe_reports" else "community_reports"
+        db.collection(collection).document(reportId).update(
             mapOf(
                 "status" to status,
                 "handledBy" to myUid(),
@@ -90,11 +100,11 @@ class AdminRepository(context: Context) {
         ).await()
     }
 
-    suspend fun grantAdmin(user: AdminUser) {
-        db.collection("admins").document(user.id).set(
+    suspend fun grantAdmin(uid: String, email: String, displayName: String) {
+        db.collection("admins").document(uid).set(
             mapOf(
-                "email" to "",
-                "displayName" to user.displayName,
+                "email" to email.trim(),
+                "displayName" to displayName.trim().ifBlank { "Quản trị viên" },
                 "createdAt" to FieldValue.serverTimestamp(),
                 "addedBy" to myUid()
             )
@@ -114,5 +124,6 @@ class AdminRepository(context: Context) {
 
     companion object {
         const val COMMENT_COUNT_LIMIT = 100L
+        const val POSTS_LIMIT = 100
     }
 }
