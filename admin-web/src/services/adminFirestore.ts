@@ -442,9 +442,13 @@ export async function deleteCommentRemote(
 export async function resolveReportRemote(
   reportId: string,
   status: "resolved" | "dismissed",
-  adminUid: string
+  adminUid: string,
+  options?: { postId?: string; deletePost?: boolean }
 ): Promise<void> {
   const db = getNamedFirestore();
+  if (options?.deletePost && options.postId) {
+    await deleteDoc(doc(db, "community_posts", options.postId));
+  }
   const firestoreStatus = status === "dismissed" ? "rejected" : "resolved";
   await updateDoc(doc(db, "community_reports", reportId), {
     status: firestoreStatus,
@@ -457,9 +461,13 @@ export async function resolveReportRemote(
 export async function resolveRecipeReportRemote(
   reportId: string,
   status: "resolved" | "dismissed",
-  adminUid: string
+  adminUid: string,
+  options?: { recipeId?: string; deleteRecipe?: boolean }
 ): Promise<void> {
   const db = getNamedFirestore();
+  if (options?.deleteRecipe && options.recipeId) {
+    await deleteDoc(doc(db, "public_recipes", options.recipeId));
+  }
   const firestoreStatus = status === "dismissed" ? "rejected" : "resolved";
   await updateDoc(doc(db, "recipe_reports", reportId), {
     status: firestoreStatus,

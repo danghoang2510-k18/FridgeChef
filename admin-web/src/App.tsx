@@ -288,11 +288,15 @@ export function App() {
   const handleResolveReport = async (
     postId: string,
     reportId: string,
-    decision: "resolved" | "dismissed"
+    decision: "resolved" | "dismissed",
+    deletePost = false
   ) => {
     if (isLive && session) {
       try {
-        await resolveReportRemote(reportId, decision, session.uid);
+        await resolveReportRemote(reportId, decision, session.uid, {
+          postId,
+          deletePost,
+        });
       } catch (err) {
         showToast(
           err instanceof Error ? `Lỗi cập nhật báo cáo: ${err.message}` : "Không thể xử lý báo cáo."
@@ -300,33 +304,43 @@ export function App() {
         return;
       }
     }
-    setCooksnaps((prev) =>
-      prev.map((p) =>
-        p.id === postId
-          ? {
-              ...p,
-              reports: p.reports.map((r) =>
-                r.id === reportId ? { ...r, status: decision } : r
-              ),
-            }
-          : p
-      )
-    );
+    if (deletePost) {
+      setCooksnaps((prev) => prev.filter((p) => p.id !== postId));
+    } else {
+      setCooksnaps((prev) =>
+        prev.map((p) =>
+          p.id === postId
+            ? {
+                ...p,
+                reports: p.reports.map((r) =>
+                  r.id === reportId ? { ...r, status: decision } : r
+                ),
+              }
+            : p
+        )
+      );
+    }
     showToast(
-      decision === "resolved"
-        ? "Đã đánh dấu báo cáo là đã xử lý."
-        : "Đã bỏ qua báo cáo."
+      deletePost
+        ? "Đã xóa bài và đóng báo cáo."
+        : decision === "resolved"
+          ? "Đã đánh dấu báo cáo là đã xử lý."
+          : "Đã bỏ qua báo cáo."
     );
   };
 
   const handleResolveRecipeReport = async (
     recipeId: string,
     reportId: string,
-    decision: "resolved" | "dismissed"
+    decision: "resolved" | "dismissed",
+    deleteRecipe = false
   ) => {
     if (isLive && session) {
       try {
-        await resolveRecipeReportRemote(reportId, decision, session.uid);
+        await resolveRecipeReportRemote(reportId, decision, session.uid, {
+          recipeId,
+          deleteRecipe,
+        });
       } catch (err) {
         showToast(
           err instanceof Error
@@ -336,22 +350,28 @@ export function App() {
         return;
       }
     }
-    setRecipes((prev) =>
-      prev.map((r) =>
-        r.id === recipeId
-          ? {
-              ...r,
-              reports: r.reports.map((rep) =>
-                rep.id === reportId ? { ...rep, status: decision } : rep
-              ),
-            }
-          : r
-      )
-    );
+    if (deleteRecipe) {
+      setRecipes((prev) => prev.filter((r) => r.id !== recipeId));
+    } else {
+      setRecipes((prev) =>
+        prev.map((r) =>
+          r.id === recipeId
+            ? {
+                ...r,
+                reports: r.reports.map((rep) =>
+                  rep.id === reportId ? { ...rep, status: decision } : rep
+                ),
+              }
+            : r
+        )
+      );
+    }
     showToast(
-      decision === "resolved"
-        ? "Đã đánh dấu báo cáo công thức là đã xử lý."
-        : "Đã từ chối báo cáo công thức."
+      deleteRecipe
+        ? "Đã xóa công thức và đóng báo cáo."
+        : decision === "resolved"
+          ? "Đã đánh dấu báo cáo công thức là đã xử lý."
+          : "Đã bỏ qua báo cáo công thức."
     );
   };
 

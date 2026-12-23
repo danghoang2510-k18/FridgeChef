@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, Check, Clock, Eye, EyeOff, Search, Star, Trash2, X } from "lucide-react";
+import { AlertTriangle, Clock, Eye, EyeOff, Search, Star, Trash2, X } from "lucide-react";
 import type { AdminRecipe } from "../types/admin";
 import { DetailDrawer } from "../components/DetailDrawer";
 import { ConfirmModal } from "../components/ConfirmModal";
@@ -13,7 +13,8 @@ interface RecipesPageProps {
   onResolveRecipeReport: (
     recipeId: string,
     reportId: string,
-    decision: "resolved" | "dismissed"
+    decision: "resolved" | "dismissed",
+    deleteRecipe?: boolean
   ) => void;
 }
 
@@ -36,7 +37,9 @@ export function RecipesPage({
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [modalAction, setModalAction] = useState<
-    { type: "hide" | "restore" | "delete"; recipe: AdminRecipe } | null
+    | { type: "hide" | "restore" | "delete"; recipe: AdminRecipe }
+    | { type: "resolveDelete"; recipe: AdminRecipe; reportId: string }
+    | null
   >(null);
 
   const filtered = useMemo(() => {
@@ -395,7 +398,7 @@ export function RecipesPage({
                             ? "Chờ xử lý"
                             : rep.status === "resolved"
                               ? "Đã xử lý"
-                              : "Từ chối"}
+                              : "Đã bỏ qua"}
                         </span>
                       </div>
                       {rep.status === "pending" && (
@@ -403,22 +406,31 @@ export function RecipesPage({
                           <button
                             type="button"
                             onClick={() =>
-                              onResolveRecipeReport(selected.id, rep.id, "resolved")
+                              setModalAction({
+                                type: "resolveDelete",
+                                recipe: selected,
+                                reportId: rep.id,
+                              })
                             }
-                            className="h-7 px-2.5 rounded-lg bg-[#E7F0E5] text-[#366945] text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#D5E6D1] cursor-pointer"
+                            className="h-7 px-2.5 rounded-lg bg-[#D9534F] hover:bg-[#C34541] text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
                           >
-                            <Check className="w-3 h-3" />
-                            Đã xử lý
+                            <Trash2 className="w-3 h-3" />
+                            Xóa công thức
                           </button>
                           <button
                             type="button"
                             onClick={() =>
-                              onResolveRecipeReport(selected.id, rep.id, "dismissed")
+                              onResolveRecipeReport(
+                                selected.id,
+                                rep.id,
+                                "dismissed",
+                                false
+                              )
                             }
                             className="h-7 px-2.5 rounded-lg bg-white border border-[#EAE3DC] text-[#57423A] text-[11px] font-semibold inline-flex items-center gap-1 hover:bg-[#F6F3F2] cursor-pointer"
                           >
                             <X className="w-3 h-3" />
-                            Từ chối
+                            Bỏ qua
                           </button>
                         </div>
                       )}
@@ -434,32 +446,46 @@ export function RecipesPage({
       <ConfirmModal
         open={Boolean(modalAction)}
         title={
-          modalAction?.type === "delete"
-            ? `Xóa công thức “${modalAction.recipe.title}”?`
-            : modalAction?.type === "hide"
-              ? `Ẩn công thức “${modalAction.recipe.title}”?`
-              : `Khôi phục công thức “${modalAction?.recipe.title}”?`
+          modalAction?.type === "resolveDelete"
+            ? "Xóa công thức bị báo cáo?"
+            : modalAction?.type === "delete"
+              ? `Xóa công thức “${modalAction.recipe.title}”?`
+              : modalAction?.type === "hide"
+                ? `Ẩn công thức “${modalAction.recipe.title}”?`
+                : `Khôi phục công thức “${modalAction?.recipe.title}”?`
         }
         description={
-          modalAction?.type === "delete"
-            ? "Công thức sẽ bị gỡ khỏi danh sách công khai và không thể hoàn tác trong demo."
-            : modalAction?.type === "hide"
-              ? "Công thức sẽ tạm gỡ khỏi public_recipes và liên kết Cooksnap."
-              : "Công thức sẽ hiển thị lại ở mục công khai trên ứng dụng."
+          modalAction?.type === "resolveDelete"
+            ? "Công thức sẽ bị xóa vĩnh viễn khỏi danh mục công khai và báo cáo được đánh dấu đã xử lý."
+            : modalAction?.type === "delete"
+              ? "Công thức sẽ bị gỡ khỏi danh sách công khai và không thể hoàn tác trong demo."
+              : modalAction?.type === "hide"
+                ? "Công thức sẽ tạm gỡ khỏi public_recipes và liên kết Cooksnap."
+                : "Công thức sẽ hiển thị lại ở mục công khai trên ứng dụng."
         }
         confirmLabel={
-          modalAction?.type === "delete"
-            ? "Xác nhận xóa"
-            : modalAction?.type === "hide"
-              ? "Ẩn công thức"
-              : "Khôi phục"
+          modalAction?.type === "resolveDelete"
+            ? "Xóa công thức"
+            : modalAction?.type === "delete"
+              ? "Xác nhận xóa"
+              : modalAction?.type === "hide"
+                ? "Ẩn công thức"
+                : "Khôi phục"
         }
         tone={modalAction?.type === "restore" ? "secondary" : "danger"}
         requireReason={modalAction?.type === "hide"}
         onCancel={() => setModalAction(null)}
         onConfirm={(reason) => {
           if (!modalAction) return;
-          if (modalAction.type === "delete") {
+          if (modalAction.type === "resolveDelete") {
+            onResolveRecipeReport(
+              modalAction.recipe.id,
+              modalAction.reportId,
+              "resolved",
+              true
+            );
+            if (selectedId === modalAction.recipe.id) setSelectedId(null);
+          } else if (modalAction.type === "delete") {
             onDeleteRecipe(modalAction.recipe.id);
             if (selectedId === modalAction.recipe.id) setSelectedId(null);
           } else {

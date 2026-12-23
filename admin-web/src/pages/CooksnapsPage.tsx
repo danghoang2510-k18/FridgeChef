@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
-  Check,
   Eye,
   EyeOff,
   Heart,
@@ -28,7 +27,8 @@ interface CooksnapsPageProps {
   onResolveReport: (
     postId: string,
     reportId: string,
-    decision: "resolved" | "dismissed"
+    decision: "resolved" | "dismissed",
+    deletePost?: boolean
   ) => void;
   onQuickLockAuthor: (uid: string, reason: string) => void;
 }
@@ -50,6 +50,7 @@ export function CooksnapsPage({
   const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
   const [modalAction, setModalAction] = useState<
     | { type: "hide" | "restore" | "delete" | "lockAuthor"; post: AdminCooksnap }
+    | { type: "resolveDelete"; post: AdminCooksnap; reportId: string }
     | null
   >(null);
 
@@ -246,17 +247,25 @@ export function CooksnapsPage({
                     </button>
                     <button
                       type="button"
-                      onClick={() => onResolveReport(post.id, report.id, "dismissed")}
+                      onClick={() =>
+                        onResolveReport(post.id, report.id, "dismissed", false)
+                      }
                       className="h-8 px-3 rounded-lg border border-[#EAE3DC] text-xs font-semibold text-[#57423A] hover:bg-[#F6F3F2] cursor-pointer inline-flex items-center gap-1"
                     >
                       <X className="w-3.5 h-3.5" /> Bỏ qua
                     </button>
                     <button
                       type="button"
-                      onClick={() => onResolveReport(post.id, report.id, "resolved")}
-                      className="h-8 px-3 rounded-lg bg-[#366945] text-white text-xs font-semibold hover:bg-[#2C5638] cursor-pointer inline-flex items-center gap-1"
+                      onClick={() =>
+                        setModalAction({
+                          type: "resolveDelete",
+                          post,
+                          reportId: report.id,
+                        })
+                      }
+                      className="h-8 px-3 rounded-lg bg-[#D9534F] text-white text-xs font-semibold hover:bg-[#C34541] cursor-pointer inline-flex items-center gap-1"
                     >
-                      <Check className="w-3.5 h-3.5" /> Đã xử lý
+                      <Trash2 className="w-3.5 h-3.5" /> Xóa bài
                     </button>
                   </div>
                 </div>
@@ -396,16 +405,25 @@ export function CooksnapsPage({
                           <button
                             type="button"
                             onClick={() =>
-                              onResolveReport(selectedPost.id, rep.id, "resolved")
+                              setModalAction({
+                                type: "resolveDelete",
+                                post: selectedPost,
+                                reportId: rep.id,
+                              })
                             }
-                            className="h-7 px-2.5 rounded-lg bg-[#366945] text-white text-[11px] font-semibold cursor-pointer"
+                            className="h-7 px-2.5 rounded-lg bg-[#D9534F] hover:bg-[#C34541] text-white text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1"
                           >
-                            Đánh dấu đã xử lý
+                            <Trash2 className="w-3 h-3" /> Xóa bài
                           </button>
                           <button
                             type="button"
                             onClick={() =>
-                              onResolveReport(selectedPost.id, rep.id, "dismissed")
+                              onResolveReport(
+                                selectedPost.id,
+                                rep.id,
+                                "dismissed",
+                                false
+                              )
                             }
                             className="h-7 px-2.5 rounded-lg border border-[#EAE3DC] bg-white text-[#57423A] text-[11px] font-semibold cursor-pointer"
                           >
@@ -459,25 +477,33 @@ export function CooksnapsPage({
       <ConfirmModal
         open={Boolean(modalAction)}
         title={
-          modalAction?.type === "delete"
-            ? "Xóa bài Cooksnap này?"
-            : modalAction?.type === "hide"
-              ? "Ẩn bài Cooksnap?"
-              : modalAction?.type === "lockAuthor"
-                ? `Khóa tài khoản “${modalAction.post.authorName}”?`
-                : "Hiện lại bài Cooksnap?"
+          modalAction?.type === "resolveDelete"
+            ? "Xóa bài bị báo cáo?"
+            : modalAction?.type === "delete"
+              ? "Xóa bài Cooksnap này?"
+              : modalAction?.type === "hide"
+                ? "Ẩn bài Cooksnap?"
+                : modalAction?.type === "lockAuthor"
+                  ? `Khóa tài khoản “${modalAction.post.authorName}”?`
+                  : "Hiện lại bài Cooksnap?"
         }
         description={
-          modalAction?.type === "delete"
-            ? "Bài đăng và các bình luận liên quan sẽ bị xóa khỏi danh sách demo."
-            : modalAction?.type === "hide"
-              ? "Bài đăng sẽ tạm ẩn khỏi bảng tin cộng đồng."
-              : modalAction?.type === "lockAuthor"
-                ? "Tài khoản tác giả sẽ bị khóa quyền đăng bài mới."
-                : "Bài đăng sẽ xuất hiện trở lại trên bảng tin cộng đồng."
+          modalAction?.type === "resolveDelete"
+            ? "Bài đăng sẽ bị xóa vĩnh viễn và báo cáo được đánh dấu đã xử lý."
+            : modalAction?.type === "delete"
+              ? "Bài đăng và các bình luận liên quan sẽ bị xóa khỏi danh sách demo."
+              : modalAction?.type === "hide"
+                ? "Bài đăng sẽ tạm ẩn khỏi bảng tin cộng đồng."
+                : modalAction?.type === "lockAuthor"
+                  ? "Tài khoản tác giả sẽ bị khóa quyền đăng bài mới."
+                  : "Bài đăng sẽ xuất hiện trở lại trên bảng tin cộng đồng."
         }
         confirmLabel={
-          modalAction?.type === "restore" ? "Hiện lại" : "Xác nhận"
+          modalAction?.type === "resolveDelete"
+            ? "Xóa bài"
+            : modalAction?.type === "restore"
+              ? "Hiện lại"
+              : "Xác nhận"
         }
         tone={modalAction?.type === "restore" ? "secondary" : "danger"}
         requireReason={
@@ -486,7 +512,15 @@ export function CooksnapsPage({
         onCancel={() => setModalAction(null)}
         onConfirm={(reason) => {
           if (!modalAction) return;
-          if (modalAction.type === "delete") {
+          if (modalAction.type === "resolveDelete") {
+            onResolveReport(
+              modalAction.post.id,
+              modalAction.reportId,
+              "resolved",
+              true
+            );
+            if (selectedPostId === modalAction.post.id) setSelectedPostId(null);
+          } else if (modalAction.type === "delete") {
             onDeletePost(modalAction.post.id);
             if (selectedPostId === modalAction.post.id) setSelectedPostId(null);
           } else if (modalAction.type === "lockAuthor") {
