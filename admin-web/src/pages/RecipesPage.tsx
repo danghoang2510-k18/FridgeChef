@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, Clock, Eye, EyeOff, Search, Star, Trash2, X } from "lucide-react";
+import { AlertTriangle, Clock, Search, Star, Trash2, X } from "lucide-react";
 import type { AdminRecipe } from "../types/admin";
 import { DetailDrawer } from "../components/DetailDrawer";
 import { ConfirmModal } from "../components/ConfirmModal";
@@ -8,7 +8,6 @@ import { FirestorePhoto } from "../components/FirestorePhoto";
 interface RecipesPageProps {
   recipes: AdminRecipe[];
   liveMode: boolean;
-  onToggleRecipeStatus: (id: string, hide: boolean, reason: string) => void;
   onDeleteRecipe: (id: string) => void;
   onResolveRecipeReport: (
     recipeId: string,
@@ -27,7 +26,6 @@ const SOURCE_LABELS = {
 export function RecipesPage({
   recipes,
   liveMode,
-  onToggleRecipeStatus,
   onDeleteRecipe,
   onResolveRecipeReport,
 }: RecipesPageProps) {
@@ -37,7 +35,7 @@ export function RecipesPage({
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [modalAction, setModalAction] = useState<
-    | { type: "hide" | "restore" | "delete"; recipe: AdminRecipe }
+    | { type: "delete"; recipe: AdminRecipe }
     | { type: "resolveDelete"; recipe: AdminRecipe; reportId: string }
     | null
   >(null);
@@ -110,7 +108,6 @@ export function RecipesPage({
         >
           <option value="all">Mọi trạng thái</option>
           <option value="public">Công khai</option>
-          <option value="hidden">Đã ẩn</option>
           <option value="reported">Có báo cáo chờ xử lý</option>
         </select>
       </div>
@@ -176,15 +173,9 @@ export function RecipesPage({
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {r.status === "public" ? (
-                          <span className="inline-flex px-2.5 py-1 rounded-full text-xs font-semibold bg-[#E7F0E5] text-[#366945]">
-                            Công khai
-                          </span>
-                        ) : (
-                          <span className="inline-flex px-2.5 py-1 rounded-full text-xs font-semibold bg-[#FFDAD6] text-[#D9534F]">
-                            Đã ẩn
-                          </span>
-                        )}
+                        <span className="inline-flex px-2.5 py-1 rounded-full text-xs font-semibold bg-[#E7F0E5] text-[#366945]">
+                          Công khai
+                        </span>
                         {r.reports.filter((rep) => rep.status === "pending").length > 0 && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#FFDAD6] text-[#7A1D19]">
                             <AlertTriangle className="w-3 h-3" />
@@ -197,36 +188,14 @@ export function RecipesPage({
                       className="py-3.5 px-4 text-right"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setModalAction({
-                              type: r.status === "public" ? "hide" : "restore",
-                              recipe: r,
-                            })
-                          }
-                          className="h-8 px-2.5 rounded-lg border border-[#EAE3DC] text-xs font-semibold text-[#57423A] hover:bg-[#FFF5EB] cursor-pointer inline-flex items-center gap-1"
-                        >
-                          {r.status === "public" ? (
-                            <>
-                              <EyeOff className="w-3.5 h-3.5" /> Ẩn
-                            </>
-                          ) : (
-                            <>
-                              <Eye className="w-3.5 h-3.5" /> Hiện
-                            </>
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          aria-label="Xóa công thức"
-                          onClick={() => setModalAction({ type: "delete", recipe: r })}
-                          className="w-8 h-8 rounded-lg border border-[#EAE3DC] text-[#D9534F] hover:bg-[#FFDAD6] flex items-center justify-center cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        aria-label="Xóa công thức"
+                        onClick={() => setModalAction({ type: "delete", recipe: r })}
+                        className="w-8 h-8 rounded-lg border border-[#EAE3DC] text-[#D9534F] hover:bg-[#FFDAD6] inline-flex items-center justify-center cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </td>
                   </tr>
                 ))
@@ -247,27 +216,13 @@ export function RecipesPage({
         onClose={() => setSelectedId(null)}
         footer={
           selected && (
-            <>
-              <button
-                type="button"
-                onClick={() =>
-                  setModalAction({
-                    type: selected.status === "public" ? "hide" : "restore",
-                    recipe: selected,
-                  })
-                }
-                className="h-9 px-4 rounded-xl border border-[#EAE3DC] bg-white text-sm font-semibold text-[#1B1C1C] hover:bg-[#FFF5EB] cursor-pointer"
-              >
-                {selected.status === "public" ? "Ẩn công thức" : "Khôi phục công khai"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setModalAction({ type: "delete", recipe: selected })}
-                className="h-9 px-4 rounded-xl bg-[#D9534F] hover:bg-[#C34541] text-white text-sm font-semibold cursor-pointer"
-              >
-                Xóa công thức
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => setModalAction({ type: "delete", recipe: selected })}
+              className="h-9 px-4 rounded-xl bg-[#D9534F] hover:bg-[#C34541] text-white text-sm font-semibold cursor-pointer"
+            >
+              Xóa công thức
+            </button>
           )
         }
       >
@@ -290,12 +245,6 @@ export function RecipesPage({
             </div>
 
             <p className="text-sm text-[#57423A] leading-relaxed">{selected.story}</p>
-
-            {selected.status === "hidden" && selected.hiddenReason && (
-              <div className="p-3.5 rounded-xl bg-[#FFDAD6] text-xs text-[#7A1D19]">
-                <span className="font-bold">Lý do ẩn:</span> {selected.hiddenReason}
-              </div>
-            )}
 
             <div className="grid grid-cols-3 gap-3 text-center">
               <div className="p-3 rounded-xl bg-[#FCF9F8] border border-[#EAE3DC]">
@@ -450,32 +399,24 @@ export function RecipesPage({
             ? "Xóa công thức bị báo cáo?"
             : modalAction?.type === "delete"
               ? `Xóa công thức “${modalAction.recipe.title}”?`
-              : modalAction?.type === "hide"
-                ? `Ẩn công thức “${modalAction.recipe.title}”?`
-                : `Khôi phục công thức “${modalAction?.recipe.title}”?`
+              : ""
         }
         description={
           modalAction?.type === "resolveDelete"
             ? "Công thức sẽ bị xóa vĩnh viễn khỏi danh mục công khai và báo cáo được đánh dấu đã xử lý."
             : modalAction?.type === "delete"
-              ? "Công thức sẽ bị gỡ khỏi danh sách công khai và không thể hoàn tác trong demo."
-              : modalAction?.type === "hide"
-                ? "Công thức sẽ tạm gỡ khỏi public_recipes và liên kết Cooksnap."
-                : "Công thức sẽ hiển thị lại ở mục công khai trên ứng dụng."
+              ? "Công thức sẽ bị gỡ vĩnh viễn khỏi danh mục công khai."
+              : ""
         }
         confirmLabel={
           modalAction?.type === "resolveDelete"
             ? "Xóa công thức"
-            : modalAction?.type === "delete"
-              ? "Xác nhận xóa"
-              : modalAction?.type === "hide"
-                ? "Ẩn công thức"
-                : "Khôi phục"
+            : "Xác nhận xóa"
         }
-        tone={modalAction?.type === "restore" ? "secondary" : "danger"}
-        requireReason={modalAction?.type === "hide"}
+        tone="danger"
+        requireReason={false}
         onCancel={() => setModalAction(null)}
-        onConfirm={(reason) => {
+        onConfirm={() => {
           if (!modalAction) return;
           if (modalAction.type === "resolveDelete") {
             onResolveRecipeReport(
@@ -488,12 +429,6 @@ export function RecipesPage({
           } else if (modalAction.type === "delete") {
             onDeleteRecipe(modalAction.recipe.id);
             if (selectedId === modalAction.recipe.id) setSelectedId(null);
-          } else {
-            onToggleRecipeStatus(
-              modalAction.recipe.id,
-              modalAction.type === "hide",
-              reason
-            );
           }
           setModalAction(null);
         }}

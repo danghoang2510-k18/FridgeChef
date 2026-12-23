@@ -118,7 +118,7 @@ export function DashboardPage({
     {
       label: "Công thức công khai",
       value: publicRecipesCount,
-      note: `${recipes.length - publicRecipesCount} công thức đã ẩn`,
+      note: `${recipes.filter((r) => r.source === "user").length} do người dùng tạo`,
       icon: BookOpen,
       accent: "bg-[#E7F0E5] text-[#366945]",
       tab: "recipes" as NavTab,

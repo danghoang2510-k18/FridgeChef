@@ -36,7 +36,7 @@ export interface RecipeStepItem {
 }
 
 export type RecipeSource = "user" | "ai" | "catalog";
-export type RecipeStatus = "public" | "hidden";
+export type RecipeStatus = "public";
 
 export type RecipeCategory =
   | "Món mặn"
@@ -60,7 +60,6 @@ export interface AdminRecipe {
   calories: number;
   source: RecipeSource;
   status: RecipeStatus;
-  hiddenReason?: string;
   ratingSum: number;
   ratingCount: number;
   imageTint: string;
@@ -104,8 +103,7 @@ export interface AdminCooksnap {
   imageKey?: string;
   likesCount: number;
   commentsCount: number;
-  status: "visible" | "hidden";
-  hiddenReason?: string;
+  status: "visible";
   createdAt: string;
   comments: CooksnapComment[];
   reports: CooksnapReport[];

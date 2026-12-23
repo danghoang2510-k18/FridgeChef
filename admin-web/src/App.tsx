@@ -164,33 +164,6 @@ export function App() {
     showToast(lock ? "Đã khóa tài khoản thành công." : "Đã mở khóa tài khoản.");
   };
 
-  const handleToggleRecipeStatus = async (id: string, hide: boolean, reason: string) => {
-    if (isLive && hide) {
-      try {
-        await deleteRecipeRemote(id);
-        setRecipes((prev) => prev.filter((r) => r.id !== id));
-        showToast("Đã gỡ công thức khỏi danh mục công khai (public_recipes).");
-      } catch (err) {
-        showToast(
-          err instanceof Error ? `Lỗi gỡ công thức: ${err.message}` : "Không thể gỡ công thức."
-        );
-      }
-      return;
-    }
-    setRecipes((prev) =>
-      prev.map((r) =>
-        r.id === id
-          ? {
-              ...r,
-              status: hide ? "hidden" : "public",
-              hiddenReason: hide ? reason || "Ẩn bởi quản trị viên." : undefined,
-            }
-          : r
-      )
-    );
-    showToast(hide ? "Đã ẩn công thức khỏi danh mục công khai." : "Đã khôi phục công thức.");
-  };
-
   const handleDeleteRecipe = async (id: string) => {
     if (isLive) {
       try {
@@ -221,33 +194,6 @@ export function App() {
     },
     [isLive]
   );
-
-  const handleTogglePostStatus = async (postId: string, hide: boolean, reason: string) => {
-    if (isLive && hide) {
-      try {
-        await deleteCooksnapRemote(postId);
-        setCooksnaps((prev) => prev.filter((p) => p.id !== postId));
-        showToast("Đã xóa/gỡ bài Cooksnap khỏi community_posts.");
-      } catch (err) {
-        showToast(
-          err instanceof Error ? `Lỗi gỡ bài: ${err.message}` : "Không thể gỡ bài Cooksnap."
-        );
-      }
-      return;
-    }
-    setCooksnaps((prev) =>
-      prev.map((p) =>
-        p.id === postId
-          ? {
-              ...p,
-              status: hide ? "hidden" : "visible",
-              hiddenReason: hide ? reason || "Ẩn bởi quản trị viên." : undefined,
-            }
-          : p
-      )
-    );
-    showToast(hide ? "Đã ẩn bài Cooksnap." : "Đã hiện lại bài Cooksnap.");
-  };
 
   const handleDeletePost = async (postId: string) => {
     if (isLive) {
@@ -506,12 +452,14 @@ export function App() {
             <RecipesPage
               recipes={recipes}
               liveMode={isLive}
-              onToggleRecipeStatus={(id, hide, reason) =>
-                void handleToggleRecipeStatus(id, hide, reason)
-              }
               onDeleteRecipe={(id) => void handleDeleteRecipe(id)}
-              onResolveRecipeReport={(recipeId, reportId, decision) =>
-                void handleResolveRecipeReport(recipeId, reportId, decision)
+              onResolveRecipeReport={(recipeId, reportId, decision, deleteRecipe) =>
+                void handleResolveRecipeReport(
+                  recipeId,
+                  reportId,
+                  decision,
+                  deleteRecipe
+                )
               }
             />
           )}
@@ -522,15 +470,12 @@ export function App() {
               initialSelectedPostId={jumpPostId}
               onClearInitialSelected={() => setJumpPostId(null)}
               onSelectPost={handleSelectPost}
-              onTogglePostStatus={(postId, hide, reason) =>
-                void handleTogglePostStatus(postId, hide, reason)
-              }
               onDeletePost={(postId) => void handleDeletePost(postId)}
               onDeleteComment={(postId, commentId) =>
                 void handleDeleteComment(postId, commentId)
               }
-              onResolveReport={(postId, reportId, decision) =>
-                void handleResolveReport(postId, reportId, decision)
+              onResolveReport={(postId, reportId, decision, deletePost) =>
+                void handleResolveReport(postId, reportId, decision, deletePost)
               }
               onQuickLockAuthor={(uid, reason) =>
                 void handleToggleLockUser(uid, true, reason)

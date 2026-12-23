@@ -409,7 +409,7 @@ export const INITIAL_RECIPES: AdminRecipe[] = [
     ownerUid: "u_spam_demo_05",
     ownerName: "Bếp Giá Rẻ 24h",
     title: "Mì gói trộn [xem link giảm giá]",
-    story: "Công thức chứa liên kết quảng cáo bên ngoài, đã bị admin ẩn.",
+    story: "Công thức chứa liên kết quảng cáo bên ngoài, cần kiểm duyệt.",
     category: "Món tráng miệng",
     difficulty: "Dễ",
     prepMinutes: 3,
@@ -417,12 +417,11 @@ export const INITIAL_RECIPES: AdminRecipe[] = [
     servings: 1,
     calories: 410,
     source: "user",
-    status: "hidden",
-    hiddenReason: "Chứa nội dung quảng cáo không phù hợp.",
+    status: "public",
     ratingSum: 2,
     ratingCount: 2,
     imageTint: "#F5DCD9",
-    imageTag: "Đã ẩn",
+    imageTag: "Công khai",
     ingredients: [{ name: "Mì gói", amount: "1", unit: "gói" }],
     steps: [
       {

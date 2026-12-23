@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
-  Eye,
-  EyeOff,
   Heart,
   Lock,
   MessageSquare,
@@ -21,7 +19,6 @@ interface CooksnapsPageProps {
   initialSelectedPostId: string | null;
   onClearInitialSelected: () => void;
   onSelectPost: (postId: string) => void;
-  onTogglePostStatus: (postId: string, hide: boolean, reason: string) => void;
   onDeletePost: (postId: string) => void;
   onDeleteComment: (postId: string, commentId: string) => void;
   onResolveReport: (
@@ -39,7 +36,6 @@ export function CooksnapsPage({
   initialSelectedPostId,
   onClearInitialSelected,
   onSelectPost,
-  onTogglePostStatus,
   onDeletePost,
   onDeleteComment,
   onResolveReport,
@@ -49,7 +45,7 @@ export function CooksnapsPage({
   const [query, setQuery] = useState("");
   const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
   const [modalAction, setModalAction] = useState<
-    | { type: "hide" | "restore" | "delete" | "lockAuthor"; post: AdminCooksnap }
+    | { type: "delete" | "lockAuthor"; post: AdminCooksnap }
     | { type: "resolveDelete"; post: AdminCooksnap; reportId: string }
     | null
   >(null);
@@ -155,15 +151,11 @@ export function CooksnapsPage({
                     <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-white/90 text-[#1B1C1C]">
                       {post.imageTag} · {Math.round(post.photoSizeBytes / 1024)} KB
                     </span>
-                    {post.status === "hidden" ? (
-                      <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#1B1C1C] text-white">
-                        Đã ẩn
-                      </span>
-                    ) : pendingCount > 0 ? (
+                    {pendingCount > 0 && (
                       <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#D9534F] text-white flex items-center gap-1">
                         <AlertTriangle className="w-3 h-3" /> {pendingCount}
                       </span>
-                    ) : null}
+                    )}
                   </div>
                   {post.recipeTitle && (
                     <span className="self-start px-2.5 py-1 rounded-lg bg-white/90 text-[11px] font-semibold text-[#366945] truncate max-w-full">
@@ -298,26 +290,6 @@ export function CooksnapsPage({
               </button>
               <button
                 type="button"
-                onClick={() =>
-                  setModalAction({
-                    type: selectedPost.status === "visible" ? "hide" : "restore",
-                    post: selectedPost,
-                  })
-                }
-                className="h-9 px-3.5 rounded-xl border border-[#EAE3DC] bg-white text-xs font-semibold text-[#1B1C1C] hover:bg-[#FFF5EB] cursor-pointer inline-flex items-center gap-1.5"
-              >
-                {selectedPost.status === "visible" ? (
-                  <>
-                    <EyeOff className="w-3.5 h-3.5" /> Ẩn bài
-                  </>
-                ) : (
-                  <>
-                    <Eye className="w-3.5 h-3.5" /> Hiện bài
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
                 onClick={() => setModalAction({ type: "delete", post: selectedPost })}
                 className="h-9 px-4 rounded-xl bg-[#D9534F] hover:bg-[#C34541] text-white text-xs font-semibold cursor-pointer inline-flex items-center gap-1.5"
               >
@@ -359,12 +331,6 @@ export function CooksnapsPage({
                 </p>
               )}
             </div>
-
-            {selectedPost.status === "hidden" && selectedPost.hiddenReason && (
-              <div className="p-3 rounded-xl bg-[#FFDAD6] text-xs text-[#7A1D19]">
-                <span className="font-bold">Lý do ẩn bài:</span> {selectedPost.hiddenReason}
-              </div>
-            )}
 
             <div>
               <h3 className="text-xs font-bold text-[#57423A] uppercase tracking-wide mb-2">
@@ -481,34 +447,24 @@ export function CooksnapsPage({
             ? "Xóa bài bị báo cáo?"
             : modalAction?.type === "delete"
               ? "Xóa bài Cooksnap này?"
-              : modalAction?.type === "hide"
-                ? "Ẩn bài Cooksnap?"
-                : modalAction?.type === "lockAuthor"
-                  ? `Khóa tài khoản “${modalAction.post.authorName}”?`
-                  : "Hiện lại bài Cooksnap?"
+              : modalAction?.type === "lockAuthor"
+                ? `Khóa tài khoản “${modalAction.post.authorName}”?`
+                : ""
         }
         description={
           modalAction?.type === "resolveDelete"
             ? "Bài đăng sẽ bị xóa vĩnh viễn và báo cáo được đánh dấu đã xử lý."
             : modalAction?.type === "delete"
-              ? "Bài đăng và các bình luận liên quan sẽ bị xóa khỏi danh sách demo."
-              : modalAction?.type === "hide"
-                ? "Bài đăng sẽ tạm ẩn khỏi bảng tin cộng đồng."
-                : modalAction?.type === "lockAuthor"
-                  ? "Tài khoản tác giả sẽ bị khóa quyền đăng bài mới."
-                  : "Bài đăng sẽ xuất hiện trở lại trên bảng tin cộng đồng."
+              ? "Bài đăng và các bình luận liên quan sẽ bị xóa vĩnh viễn."
+              : modalAction?.type === "lockAuthor"
+                ? "Tài khoản tác giả sẽ bị khóa quyền đăng bài mới."
+                : ""
         }
         confirmLabel={
-          modalAction?.type === "resolveDelete"
-            ? "Xóa bài"
-            : modalAction?.type === "restore"
-              ? "Hiện lại"
-              : "Xác nhận"
+          modalAction?.type === "resolveDelete" ? "Xóa bài" : "Xác nhận"
         }
-        tone={modalAction?.type === "restore" ? "secondary" : "danger"}
-        requireReason={
-          modalAction?.type === "hide" || modalAction?.type === "lockAuthor"
-        }
+        tone="danger"
+        requireReason={modalAction?.type === "lockAuthor"}
         onCancel={() => setModalAction(null)}
         onConfirm={(reason) => {
           if (!modalAction) return;
@@ -525,12 +481,6 @@ export function CooksnapsPage({
             if (selectedPostId === modalAction.post.id) setSelectedPostId(null);
           } else if (modalAction.type === "lockAuthor") {
             onQuickLockAuthor(modalAction.post.userId, reason);
-          } else {
-            onTogglePostStatus(
-              modalAction.post.id,
-              modalAction.type === "hide",
-              reason
-            );
           }
           setModalAction(null);
         }}
