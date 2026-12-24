@@ -25,7 +25,7 @@ class BepAiRepository {
 
     companion object {
         private const val TAG = "BepAiRepository"
-        private const val MODEL_NAME = "gemini-3.8-flash"
+        private const val MODEL_NAME = "gemini-3.5-flash-lite"
         private const val TIMEOUT_MS = 60_000L
     }
 
@@ -35,12 +35,10 @@ class BepAiRepository {
                 items = Schema.obj(
                     properties = mapOf(
                         "name" to Schema.string(description = "Tên nguyên liệu tiếng Việt ngắn gọn"),
-                        "quantity" to Schema.string(description = "Ước lượng định lượng ví dụ 300g, 2 quả"),
                         "category" to Schema.enumeration(
                             values = listOf("Tươi sống", "Rau củ", "Gia vị", "Khác"),
                             description = "Nhóm nguyên liệu"
-                        ),
-                        "freshness" to Schema.string(description = "Trạng thái ví dụ Tươi mới hoặc Dùng sớm")
+                        )
                     )
                 ),
                 description = "Danh sách nguyên liệu nhận diện được"
@@ -135,7 +133,7 @@ class BepAiRepository {
                         image(scaled)
                         text(
                             "Bạn là chuyên gia nhận diện thực phẩm BếpAI. Hãy liệt kê tối đa 10 nguyên liệu " +
-                                "nấu ăn nhìn thấy trong ảnh bằng tiếng Việt tự nhiên, kèm ước lượng định lượng và nhóm phù hợp."
+                                "nấu ăn nhìn thấy trong ảnh bằng tiếng Việt tự nhiên, kèm nhóm phù hợp."
                         )
                     }
                 )
@@ -231,7 +229,8 @@ class BepAiRepository {
         return try {
             val prompt = "Hãy soạn công thức nấu món '$dishTitle' chuẩn vị Việt Nam bằng tiếng Việt, " +
                 "chọn trường category thuộc đúng 1 trong 5 giá trị: ${CatalogData.recipeCategories.joinToString(", ")}, " +
-                "đầy đủ nguyên liệu định lượng rõ ràng, các bước nấu chi tiết kèm thời gian (giây) và mẹo đầu bếp. " + requirements
+                "đầy đủ nguyên liệu định lượng rõ ràng, các bước nấu chi tiết kèm thời gian (giây) và mẹo đầu bếp. " +
+                "Tối đa 8 bước, mỗi bước 1-2 câu, mỗi mẹo tối đa 1 câu. " + requirements
             val response = withTimeout(TIMEOUT_MS) {
                 autofillModel.generateContent(prompt)
             }
@@ -295,6 +294,7 @@ class BepAiRepository {
             Bối cảnh tủ lạnh / thực đơn hiện tại: $contextSummary
             Câu hỏi của người dùng: $userMessage
             Trả lời bằng tiếng Việt rõ ràng, có gạch đầu dòng dễ đọc và mẹo áp dụng ngay trong bếp.
+            Trả lời tối đa khoảng 150 từ, trừ khi người dùng hỏi công thức đầy đủ.
         """.trimIndent()
 
         val accumulated = StringBuilder()

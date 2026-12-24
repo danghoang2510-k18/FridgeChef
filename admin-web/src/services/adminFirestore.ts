@@ -80,7 +80,7 @@ export async function verifyAdminRole(uid: string): Promise<void> {
   if (!snap.exists()) {
     await signOut(getFirebaseAuth());
     throw new Error(
-      `Tài khoản (UID: ${uid}) chưa được cấp quyền Admin trong collection admins/{uid}.`
+      `Tài khoản này hiện tại chưa được cấp quyền quản trị nên không thể truy cập. Vui lòng liên hệ người quản trị hệ thống`
     );
   }
 }
