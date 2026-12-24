@@ -6,6 +6,7 @@ import com.example.data.model.AppNotification
 import com.example.data.model.CommunityPost
 import com.example.data.model.PantryIngredient
 import com.example.data.model.RecipeCollection
+import com.example.data.ai.usedUpIngredients
 import com.example.data.model.ShoppingItem
 import com.example.data.model.UserProfile
 import com.example.data.model.UserRecipe
@@ -416,7 +417,7 @@ class BepRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun updateProfile(displayName: String, bio: String): Result<Unit> {
+    suspend fun updateProfile(displayName: String, bio: String, avatarUrl: String? = null): Result<Unit> {
         var path = "users"
         return try {
             val uid = requireUserId()
@@ -424,7 +425,8 @@ class BepRepository(private val db: FirebaseFirestore) {
             path = ref.path
             val current = requireNotNull(ref.get().await().data) { "Hồ sơ chưa sẵn sàng. Vui lòng thử lại." }
             val changes = mapOf("displayName" to displayName.trim().take(60).ifBlank { "Đầu Bếp BếpAI" },
-                "bio" to bio.trim().take(200), "updatedAt" to FieldValue.serverTimestamp())
+                "bio" to bio.trim().take(200), "updatedAt" to FieldValue.serverTimestamp()) +
+                (if (avatarUrl != null) mapOf("avatarUrl" to avatarUrl) else emptyMap())
             db.batch().apply {
                 update(ref, changes)
                 set(db.collection("public_profiles").document(uid), publicProfileProjection(uid, current + changes))
@@ -551,19 +553,20 @@ class BepRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    /** Deletes every ingredient listed in AI Bếp (spices are not listed there). */
-    suspend fun clearPantryIngredients(): Result<Unit> {
+    /** Deletes only the fridge ingredients the cooked dish used and returns their names. */
+    suspend fun removeUsedIngredients(recipe: UserRecipe): Result<List<String>> {
         var path = "users/pantry_items"
         return try {
             val uid = requireUserId()
             path = "users/$uid/pantry_items"
-            userDoc(uid).collection("pantry_items").whereEqualTo("pantryItem", false).get().await().documents
-                .chunked(450).forEach { docs ->
-                    val batch = db.batch()
-                    docs.forEach { batch.delete(it.reference) }
-                    batch.commit().await()
-                }
-            Result.success(Unit)
+            val pantry = userDoc(uid).collection("pantry_items")
+            val used = usedUpIngredients(recipe, pantry.get().await().toObjects(PantryIngredient::class.java))
+            used.chunked(450).forEach { items ->
+                val batch = db.batch()
+                items.forEach { batch.delete(pantry.document(it.id)) }
+                batch.commit().await()
+            }
+            Result.success(used.map { it.name })
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -728,6 +731,34 @@ class BepRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    /** Adds bought items to the fridge and removes them from the shopping list in one atomic write. */
+    suspend fun moveShoppingToPantry(bought: List<ShoppingItem>): Result<Unit> {
+        var path = "users/pantry_items"
+        return try {
+            val uid = requireUserId()
+            val pantry = userDoc(uid).collection("pantry_items")
+            path = pantry.path
+            val existingByName = pantry.orderBy("createdAt", Query.Direction.DESCENDING).get().await().documents
+                .groupBy { ingredientLabelKey(it.getString("name").orEmpty()) }
+            val batch = db.batch()
+            purchasedIngredients(bought).forEach { item ->
+                val existing = existingByName[ingredientLabelKey(item.name)]?.firstOrNull()
+                if (existing == null) batch.set(pantry.document(), item.toCreateMap(uid))
+                else batch.update(existing.reference, mapOf("selected" to true, "updatedAt" to FieldValue.serverTimestamp()) +
+                    // Never overwrite an amount the user typed.
+                    if (existing.getString("quantity") == "Chưa nhập") mapOf("quantity" to item.quantity.take(40)) else emptyMap())
+            }
+            bought.forEach { batch.delete(userDoc(uid).collection("shopping_items").document(it.id)) }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }

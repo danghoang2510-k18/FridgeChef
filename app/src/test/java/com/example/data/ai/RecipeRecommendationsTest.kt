@@ -45,6 +45,12 @@ class RecipeRecommendationsTest {
         assertEquals(listOf("both", "one"), recipesUsingPantry(all, listOf("Cà chua", "Thịt bò")).map { it.id })
         assertTrue(recipesUsingPantry(all, emptyList()).isEmpty())
     }
+    @Test fun `cooking uses up only selected ingredients that the recipe lists`() {
+        val pantry = listOf(PantryIngredient(name = "Rau muống"), PantryIngredient(name = "Thịt ba chỉ"), PantryIngredient(name = "Trứng gà"),
+            PantryIngredient(name = "Đậu hũ", selected = false), PantryIngredient(name = "Hành lá", pantryItem = true))
+        val dish = recipe("banh xeo", "Bột bánh xèo pha sẵn", "Tôm tươi bóc vỏ", "Thịt ba chỉ thái mỏng", "Rau muống nhặt khúc", "Giá đỗ & hành lá", "Đậu hũ")
+        assertEquals(listOf("Rau muống", "Thịt ba chỉ"), usedUpIngredients(dish, pantry).map { it.name })
+    }
     @Test fun `Vietnamese ingredient names keep meaningful accents`() {
         assertFalse(ingredientAvailable("Cá", listOf("Cà")))
         assertFalse(ingredientAvailable("Cá", listOf("Cà chua")))

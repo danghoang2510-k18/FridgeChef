@@ -1,6 +1,7 @@
 package com.example.data.ai
 
 import com.example.data.model.AiDishSuggestion
+import com.example.data.model.PantryIngredient
 import com.example.data.model.UserRecipe
 import com.example.data.model.ingredientLabelKey
 
@@ -37,6 +38,10 @@ internal fun withPantryAvailability(recipe: UserRecipe, available: List<String>?
 internal fun recipesUsingPantry(recipes: List<UserRecipe>, ingredients: List<String>): List<UserRecipe> =
     recipes.filter { recipe -> recipe.ingredients.any { ingredientAvailable(it.name, ingredients) } }
         .sortedByDescending { it.matchPercent }
+
+/** Fridge entries a cooked dish used up: selected, not a spice, and listed in the recipe. */
+internal fun usedUpIngredients(recipe: UserRecipe, pantry: List<PantryIngredient>): List<PantryIngredient> =
+    pantry.filter { item -> item.selected && !item.pantryItem && recipe.ingredients.any { ingredientAvailable(it.name, listOf(item.name)) } }
 
 /** Small per-account, in-memory cache. Incomplete AI responses are never cached. */
 internal class RecipeDetailCache(private val capacity: Int = 24) {

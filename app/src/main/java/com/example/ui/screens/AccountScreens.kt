@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,6 +71,14 @@ import com.example.ui.components.recipeGrid
 import com.example.ui.navigation.AppNavigator
 import com.example.ui.navigation.MainTab
 import com.example.ui.theme.BepColors
+
+@Composable
+private fun ProfileAvatar(imageKey: String, name: String) {
+    Box(Modifier.size(88.dp).clip(CircleShape).background(BepColors.PrimaryFixed), contentAlignment = Alignment.Center) {
+        if (imageKey.isNotBlank()) RecipeImage(imageKey, Modifier.fillMaxSize(), "Ảnh đại diện")
+        else Text(name.take(1).uppercase(), style = MaterialTheme.typography.headlineMedium, color = BepColors.Primary)
+    }
+}
 
 @Composable
 private fun BepTabs(titles: List<String>, selected: Int, onSelect: (Int) -> Unit) {
@@ -184,6 +195,8 @@ fun SavedScreen(nav: AppNavigator) {
             }
             else -> {
                 if (checkedShopping.isNotEmpty()) item {
+                    SecondaryButton("Đã mua, cho vào tủ lạnh (${checkedShopping.size})", { vm.moveShoppingToPantry(checkedShopping) },
+                        Modifier.fillMaxWidth().padding(horizontal = ScreenPadding), icon = R.drawable.ic_check_circle)
                     TextButton(onClick = { confirmClearShopping = true }, modifier = Modifier.padding(horizontal = ScreenPadding)) {
                         BepIcon(R.drawable.ic_delete, null, Modifier.size(18.dp), tint = BepColors.Error)
                         Spacer(Modifier.width(6.dp))
@@ -301,6 +314,10 @@ fun ProfileScreen(nav: AppNavigator) {
         if (it) com.example.util.AppNotifications.schedule(appContext)
     }
     var showEdit by remember { mutableStateOf(false) }
+    var newAvatar by remember { mutableStateOf<String?>(null) }
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) newAvatar = uri.toString()
+    }
     var confirmSignOut by remember { mutableStateOf(false) }
 
     val profile = (profileState as? UiState.Success)?.data
@@ -341,23 +358,7 @@ fun ProfileScreen(nav: AppNavigator) {
                     .padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Box(
-                    Modifier
-                        .size(88.dp)
-                        .clip(CircleShape)
-                        .background(BepColors.PrimaryFixed),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (profile?.avatarUrl?.isNotBlank() == true) {
-                        RecipeImage(profile.avatarUrl, Modifier.fillMaxSize())
-                    } else {
-                        Text(
-                            profile?.displayName.orEmpty().take(1).uppercase(),
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = BepColors.Primary
-                        )
-                    }
-                }
+                ProfileAvatar(profile?.avatarUrl.orEmpty(), profile?.displayName.orEmpty())
                 Spacer(Modifier.height(10.dp))
                 if (profile != null) {
                     Text(profile.displayName, style = MaterialTheme.typography.titleLarge)
@@ -436,8 +437,16 @@ fun ProfileScreen(nav: AppNavigator) {
             confirmText = "Lưu",
             initialFirst = profile?.displayName.orEmpty(),
             initialSecond = profile?.bio.orEmpty(),
-            onConfirm = vm::updateProfile,
-            onDismiss = { showEdit = false }
+            onConfirm = { name, bio -> vm.updateProfile(name, bio, newAvatar) },
+            onDismiss = { showEdit = false; newAvatar = null },
+            header = {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    ProfileAvatar(newAvatar ?: profile?.avatarUrl.orEmpty(), profile?.displayName.orEmpty())
+                    TextButton(onClick = { avatarPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                        Text("Đổi ảnh đại diện", color = BepColors.Primary)
+                    }
+                }
+            }
         )
     }
     if (confirmSignOut) {

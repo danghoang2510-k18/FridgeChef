@@ -83,6 +83,7 @@ class AppNavigator(
     /** Ends cooking at Home, or at the community feed once the dish was shared. AI Bếp is emptied only when the dish was cooked from its suggestions. */
     fun finishCooking(shared: Boolean = false) {
         if (runCatching { navController.getBackStackEntry(Routes.SUGGESTIONS) }.isSuccess) viewModel.resetAiKitchen()
+        viewModel.selectedRecipe.value?.let(viewModel::useUpIngredients)
         navController.navigate(if (shared) "explore?${Routes.EXPLORE_ARG_COMMUNITY}=true" else MainTab.HOME.route) {
             // Pop the whole graph: Home is not on the stack when cooking started from another tab.
             popUpTo(navController.graph.id) { inclusive = true }

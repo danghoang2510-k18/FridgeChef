@@ -422,7 +422,7 @@ class BepViewModel(
         if (_aiSuggestionsState.value is UiState.Loading) _aiSuggestionsState.value = UiState.Idle
     }
 
-    /** Back to the initial AI Bếp state: photo, suggestions, chosen spices/style and the ingredient list. */
+    /** Back to the initial AI Bếp state: photo, suggestions, chosen spices and style. The fridge is kept. */
     fun resetAiKitchen() {
         cancelSuggestionWork()
         _scannedBitmap.value = null
@@ -432,9 +432,13 @@ class BepViewModel(
         _matchWarning.value = null
         _selectedSpices.value = emptySet()
         _selectedTasteFilter.value = CatalogData.cookingStyleFilters.first()
+    }
+
+    fun useUpIngredients(recipe: UserRecipe) {
         viewModelScope.launch {
-            repository.clearPantryIngredients()
-                .onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Không thể xóa nguyên liệu") }
+            repository.removeUsedIngredients(recipe)
+                .onSuccess { if (it.isNotEmpty()) _toastEvent.tryEmit("Đã trừ khỏi tủ lạnh: ${it.joinToString(", ")}") }
+                .onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Không thể cập nhật tủ lạnh") }
         }
     }
 
@@ -589,11 +593,9 @@ class BepViewModel(
         }
     }
 
-    fun addMissingIngredientsToShoppingList(recipe: UserRecipe) {
-        val pantry = pantryState.value
-        if (pantry !is UiState.Success) { _toastEvent.tryEmit("Hãy chờ tải xong tủ lạnh trước khi thêm đồ thiếu."); return }
-        val available = pantry.data.filter { it.selected }.map { it.name }
-        val missing = recipe.ingredients.filter { !ingredientAvailable(it.name, available) && it.name.trim().lowercase() !in setOf("nước", "nước lọc") }
+    fun addMissingIngredientsToShoppingList(recipe: UserRecipe, unticked: List<com.example.data.model.RecipeIngredient>) {
+        if (pantryState.value !is UiState.Success) { _toastEvent.tryEmit("Hãy chờ tải xong tủ lạnh trước khi thêm đồ thiếu."); return }
+        val missing = unticked.filter { it.name.trim().lowercase() !in setOf("nước", "nước lọc") }
         if (missing.isEmpty()) { _toastEvent.tryEmit("Bạn đã có đủ loại nguyên liệu. Hãy kiểm tra thêm định lượng."); return }
         viewModelScope.launch {
             val items = missing.map { ing ->
@@ -627,6 +629,23 @@ class BepViewModel(
     fun toggleShoppingChecked(item: ShoppingItem) {
         viewModelScope.launch {
             repository.toggleShoppingChecked(item.id, !item.checked)
+        }
+    }
+
+    private var movingToPantry = false
+
+    fun moveShoppingToPantry(items: List<ShoppingItem>) {
+        if (movingToPantry || items.isEmpty()) return
+        movingToPantry = true
+        // shortcut: 200 items per tap keeps one atomic batch under Firestore's 500 writes; the rest stay ticked.
+        val bought = items.take(200)
+        viewModelScope.launch {
+            try {
+                repository.moveShoppingToPantry(bought).onSuccess {
+                    _toastEvent.tryEmit("Đã cho ${bought.size} thành phần vào tủ lạnh" +
+                        if (bought.any { com.example.data.repository.isSpice(it.name) }) ". Gia vị được lưu riêng, không hiện ở AI Bếp." else "")
+                }.onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Không thể cho vào tủ lạnh. Vui lòng thử lại.") }
+            } finally { movingToPantry = false }
         }
     }
 
@@ -741,9 +760,17 @@ class BepViewModel(
         }
     }
 
-    fun updateProfile(displayName: String, bio: String) {
+    fun updateProfile(displayName: String, bio: String, photoUri: String? = null) {
         viewModelScope.launch {
-            repository.updateProfile(displayName, bio)
+            val avatar = try {
+                photoUri?.let { _toastEvent.tryEmit("Đang tải ảnh đại diện…"); photoRepository.upload(Uri.parse(it)) }
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                _toastEvent.tryEmit("Mạng chậm, chưa cập nhật được hồ sơ. Vui lòng thử lại."); return@launch
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) {
+                _toastEvent.tryEmit(e.localizedMessage ?: "Không tải được ảnh đại diện."); return@launch
+            }
+            repository.updateProfile(displayName, bio, avatar)
                 .onSuccess { _toastEvent.tryEmit("Đã cập nhật hồ sơ") }
                 .onFailure { err -> _toastEvent.tryEmit(err.localizedMessage ?: "Cập nhật thất bại") }
         }

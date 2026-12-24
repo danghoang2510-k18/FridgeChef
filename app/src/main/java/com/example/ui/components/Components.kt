@@ -572,7 +572,8 @@ fun TwoFieldDialog(
     onDismiss: () -> Unit,
     initialFirst: String = "",
     initialSecond: String = "",
-    keyboardOptions: KeyboardOptions = KeyboardOptions.Default
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    header: @Composable () -> Unit = {}
 ) {
     var first by remember { mutableStateOf(initialFirst) }
     var second by remember { mutableStateOf(initialSecond) }
@@ -581,6 +582,7 @@ fun TwoFieldDialog(
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                header()
                 OutlinedTextField(first, { first = it }, label = { Text(firstLabel) }, singleLine = true, keyboardOptions = keyboardOptions)
                 OutlinedTextField(second, { second = it }, label = { Text(secondLabel) })
             }

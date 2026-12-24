@@ -123,6 +123,9 @@ fun RecipeDetailScreen(nav: AppNavigator) {
     val required = recipe.ingredients.distinctBy { com.example.data.model.ingredientLabelKey(it.name) }
         .filter { it.name.trim().lowercase() !in setOf("nước", "nước lọc") }
     val matches = required.count { com.example.data.ai.ingredientAvailable(it.name, available) }
+    // Rows the user ticked or unticked by hand; every other row follows the fridge.
+    val ticks = remember(recipe.id) { androidx.compose.runtime.mutableStateMapOf<Int, Boolean>() }
+    val hasIngredient = { index: Int -> ticks[index] ?: com.example.data.ai.ingredientAvailable(recipe.ingredients[index].name, available) }
 
     if (showVisibility) AlertDialog(onDismissRequest = { showVisibility = false },
         title = { Text("Chia sẻ công thức") },
@@ -239,11 +242,11 @@ fun RecipeDetailScreen(nav: AppNavigator) {
                         RoundIconButton(R.drawable.ic_add, "Thêm khẩu phần", { if (servings < 20) servings++ }, size = 32.dp)
                     }
                     Spacer(Modifier.height(8.dp))
-                    recipe.ingredients.forEach { ing -> IngredientRow(ing.copy(owned = com.example.data.ai.ingredientAvailable(ing.name, available)), ratio) }
+                    recipe.ingredients.forEachIndexed { index, ing -> IngredientRow(ing, ratio, hasIngredient(index)) { ticks[index] = it } }
                     Spacer(Modifier.height(8.dp))
                     SecondaryButton(
                         stringResource(R.string.detail_add_shopping),
-                        onClick = { vm.addMissingIngredientsToShoppingList(recipe) },
+                        onClick = { vm.addMissingIngredientsToShoppingList(recipe, recipe.ingredients.filterIndexed { index, _ -> !hasIngredient(index) }) },
                         icon = R.drawable.ic_shopping_cart,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -298,15 +301,14 @@ private fun TipBox(text: String) {
 }
 
 @Composable
-private fun IngredientRow(ing: RecipeIngredient, ratio: Float) {
-    var checked by remember(ing) { mutableStateOf(ing.owned) }
+private fun IngredientRow(ing: RecipeIngredient, ratio: Float, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable { checked = !checked },
+            .clickable { onCheckedChange(!checked) },
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Checkbox(checked, { checked = it }, colors = CheckboxDefaults.colors(checkedColor = BepColors.Secondary))
+        Checkbox(checked, onCheckedChange, colors = CheckboxDefaults.colors(checkedColor = BepColors.Secondary))
         Text(ing.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         Text("${scaleAmount(ing.amount, ratio)} ${ing.unit}".trim(), color = BepColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
     }
