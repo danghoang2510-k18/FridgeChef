@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -59,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -498,12 +501,18 @@ fun LiveCookingScreen(nav: AppNavigator) {
                                 clock = timer.toggle(clock)
                                 now = System.currentTimeMillis()
                             },
-                            icon = if (running) R.drawable.ic_pause else R.drawable.ic_play
+                            icon = if (running) R.drawable.ic_pause else R.drawable.ic_play,
+                            modifier = Modifier.weight(1f)
                         )
-                        SecondaryButton("+30s", { addSeconds(30) })
-                        SecondaryButton("+1p", { addSeconds(60) })
+                        SecondaryButton("Đặt lại", { clock = timer.reset(step.durationSeconds); now = System.currentTimeMillis() })
                     }
-                    TextButton(onClick = { timer.cancel(); clock = timer.save(com.example.util.CookingClock(totalSeconds, totalSeconds)); now = System.currentTimeMillis() }) { Text("Đặt lại") }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SecondaryButton("-1p", { addSeconds(-60) }, Modifier.weight(1f), enabled = remaining > 60)
+                        SecondaryButton("-30s", { addSeconds(-30) }, Modifier.weight(1f), enabled = remaining > 30)
+                        SecondaryButton("+30s", { addSeconds(30) }, Modifier.weight(1f))
+                        SecondaryButton("+1p", { addSeconds(60) }, Modifier.weight(1f))
+                    }
                     if (!exactPermission && android.os.Build.VERSION.SDK_INT >= 31) {
                         TextButton(onClick = {
                             context.startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
@@ -536,12 +545,74 @@ fun LiveCookingScreen(nav: AppNavigator) {
                         if (!isLast) {
                             stepIndex++
                         } else {
-                            nav.showMessage("Chúc mừng! Bạn đã hoàn thành món ${recipe?.title.orEmpty()} 🎉")
-                            nav.popBack()
+                            nav.openCookingDone()
                         }
                     },
                     modifier = Modifier.weight(1f)
                 )
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Cooking done
+
+@Composable
+fun CookingDoneScreen(nav: AppNavigator) {
+    val recipe = remember { nav.viewModel.selectedRecipe.value }
+    BackHandler { nav.finishCooking() }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(BepColors.Background)
+    ) {
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(ScreenPadding),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(contentAlignment = Alignment.BottomCenter) {
+                RecipeImage(
+                    recipe?.imageKey,
+                    Modifier
+                        .padding(bottom = 36.dp)
+                        .fillMaxWidth()
+                        .height(300.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                )
+                Surface(shape = CircleShape, color = BepColors.BackgroundWarm, border = BorderStroke(4.dp, BepColors.Background), modifier = Modifier.size(72.dp)) {
+                    Box(contentAlignment = Alignment.Center) { Text("🎉", fontSize = 32.sp) }
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+            Text("Bạn đã nấu xong", style = MaterialTheme.typography.titleMedium, color = BepColors.TextSecondary)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                recipe?.title ?: "Món ăn",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = BepColors.Primary,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Chụp lại thành phẩm và khoe với cộng đồng nhé.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = BepColors.TextSecondary,
+                textAlign = TextAlign.Center
+            )
+        }
+        Surface(color = Color.White) {
+            Column(
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(ScreenPadding),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                PrimaryButton("Chia sẻ thành phẩm", { nav.openCooksnap(recipe) }, Modifier.fillMaxWidth(), icon = R.drawable.ic_gallery)
+                SecondaryButton("Về trang chủ", nav::finishCooking, Modifier.fillMaxWidth(), icon = R.drawable.ic_home)
             }
         }
     }

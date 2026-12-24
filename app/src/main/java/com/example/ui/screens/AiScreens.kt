@@ -24,16 +24,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -44,14 +41,11 @@ import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,11 +66,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.model.AiDishSuggestion
-import com.example.data.model.ChefChatMessage
 import com.example.data.model.PantryIngredient
 import com.example.data.model.pantryFreshnessLabel
 import com.example.data.model.UiState
 import com.example.data.repository.CatalogData
+import com.example.ui.HumpRise
 import com.example.ui.components.BepCard
 import com.example.ui.components.BepFilterChip
 import com.example.ui.components.BepIcon
@@ -257,7 +251,7 @@ fun AiScanScreen(nav: AppNavigator) {
         }
       }
       Surface(color = BepColors.Background) {
-       Column(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 12.dp)) {
+       Column(Modifier.fillMaxWidth().padding(start = ScreenPadding, end = ScreenPadding, top = 12.dp, bottom = HumpRise + 8.dp)) {
         if (selectedCount == 0) Text("Chọn ít nhất 1 nguyên liệu để tiếp tục", style = MaterialTheme.typography.bodySmall, color = BepColors.TextSecondary)
         PrimaryButton(
             "Kiểm tra $selectedCount nguyên liệu",
@@ -428,9 +422,8 @@ private fun PantryRow(item: PantryIngredient, onToggle: () -> Unit, onDelete: ()
         dismissButton = { TextButton(onClick = { editing = false }) { Text("Hủy") } })
 }
 
-// ---------------------------------------------------------------- AI suggestions + chef chat
+// ---------------------------------------------------------------- AI suggestions
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AiSuggestionsScreen(nav: AppNavigator) {
     val vm = nav.viewModel
@@ -440,7 +433,6 @@ fun AiSuggestionsScreen(nav: AppNavigator) {
     val warning by vm.matchWarning.collectAsStateWithLifecycle()
     val preparingId by vm.preparingRecipeId.collectAsStateWithLifecycle()
     val allRecipes by vm.allRecipes.collectAsStateWithLifecycle()
-    var showChat by rememberSaveable { mutableStateOf(false) }
     DisposableEffect(vm) { onDispose { vm.cancelSuggestionWork() } }
     val suggestions = (state as? UiState.Success)?.data.orEmpty()
 
@@ -488,23 +480,6 @@ fun AiSuggestionsScreen(nav: AppNavigator) {
                     preparing = preparingId == suggestion.recipe.id, enabled = preparingId == null)
             }
         }
-        Surface(shadowElevation = 0.dp, color = Color.White) {
-            SecondaryButton(
-                stringResource(R.string.suggestions_open_chat),
-                onClick = { showChat = true },
-                icon = R.drawable.ic_sparkle,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(ScreenPadding)
-            )
-        }
-    }
-
-    if (showChat) {
-        ModalBottomSheet(onDismissRequest = { showChat = false }, containerColor = Color.White) {
-            ChefChatSheet(nav)
-        }
     }
 }
 
@@ -551,86 +526,5 @@ private fun SuggestionCard(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ChefChatSheet(nav: AppNavigator) {
-    val vm = nav.viewModel
-    val messages by vm.chefChatMessages.collectAsStateWithLifecycle()
-    val streaming by vm.isChatStreaming.collectAsStateWithLifecycle()
-    var input by rememberSaveable { mutableStateOf("") }
-    val listState = rememberLazyListState()
-
-    LaunchedEffect(messages.size, messages.lastOrNull()?.text?.length) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
-    }
-
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .imePadding()
-            .padding(horizontal = ScreenPadding)
-            .padding(bottom = 16.dp)
-    ) {
-        Text("Trợ lý BếpAI", style = MaterialTheme.typography.titleLarge)
-        Spacer(Modifier.height(10.dp))
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 200.dp, max = 420.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(messages, key = { it.id }) { ChatBubble(it) }
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it },
-                placeholder = { Text(stringResource(R.string.suggestions_ask_ai_hint)) },
-                shape = RoundedCornerShape(16.dp),
-                maxLines = 3,
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(Modifier.width(8.dp))
-            com.example.ui.components.RoundIconButton(
-                R.drawable.ic_send, "Gửi",
-                onClick = {
-                    val text = input.trim()
-                    if (text.isNotEmpty() && !streaming) {
-                        input = ""
-                        vm.sendChefChatMessage(text)
-                    }
-                },
-                container = if (streaming) BepColors.SurfaceContainerHigh else BepColors.PrimaryContainer,
-                tint = Color.White,
-                size = 50.dp
-            )
-        }
-    }
-}
-
-@Composable
-private fun ChatBubble(message: ChefChatMessage) {
-    val fromUser = message.senderIsUser
-    Box(Modifier.fillMaxWidth(), contentAlignment = if (fromUser) Alignment.CenterEnd else Alignment.CenterStart) {
-        Text(
-            if (message.streaming && message.text.isEmpty()) "BếpAI đang trả lời..." else message.text,
-            color = if (fromUser) Color.White else BepColors.TextPrimary,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier
-                .widthIn(max = 300.dp)
-                .clip(
-                    RoundedCornerShape(
-                        topStart = 18.dp, topEnd = 18.dp,
-                        bottomStart = if (fromUser) 18.dp else 4.dp,
-                        bottomEnd = if (fromUser) 4.dp else 18.dp
-                    )
-                )
-                .background(if (fromUser) BepColors.PrimaryContainer else BepColors.BackgroundWarm)
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-        )
     }
 }

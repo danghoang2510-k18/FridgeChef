@@ -80,6 +80,7 @@ import com.example.ui.screens.AiSuggestionsScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ConfirmIngredientsScreen
 import com.example.ui.screens.CreateRecipeScreen
+import com.example.ui.screens.CookingDoneScreen
 import com.example.ui.screens.CooksnapComposer
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.UiState
@@ -254,6 +255,7 @@ private fun SignedInApp(vm: BepViewModel, showMessage: (String) -> Unit, onSignO
             composable(Routes.SUGGESTIONS) { AiSuggestionsScreen(navigator) }
             composable(Routes.DETAIL) { RecipeDetailScreen(navigator) }
             composable(Routes.LIVE_COOKING) { LiveCookingScreen(navigator) }
+            composable(Routes.COOKING_DONE) { CookingDoneScreen(navigator) }
             composable(Routes.CREATE_RECIPE) { CreateRecipeScreen(navigator) }
             composable(Routes.NOTIFICATIONS) { NotificationsScreen(navigator) }
             composable(Routes.ADMIN) { AdminScreen(navigator) }
@@ -307,7 +309,8 @@ private fun BottomBar(current: MainTab, onSelect: (MainTab) -> Unit) {
     }
 }
 
-private val HumpRise = 28.dp
+/** How far the bottom bar's bump overlaps the screen above it. */
+internal val HumpRise = 28.dp
 
 // Flat bar whose top edge rises into a smooth bump centred on the AI button (button top sits 6dp below the peak).
 private object BottomBarHumpShape : Shape {

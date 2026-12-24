@@ -33,6 +33,11 @@ internal fun withPantryAvailability(recipe: UserRecipe, available: List<String>?
     })
 }
 
+/** Recipes using at least one of the fridge ingredients, best match first. */
+internal fun recipesUsingPantry(recipes: List<UserRecipe>, ingredients: List<String>): List<UserRecipe> =
+    recipes.filter { recipe -> recipe.ingredients.any { ingredientAvailable(it.name, ingredients) } }
+        .sortedByDescending { it.matchPercent }
+
 /** Small per-account, in-memory cache. Incomplete AI responses are never cached. */
 internal class RecipeDetailCache(private val capacity: Int = 24) {
     private val entries = object : LinkedHashMap<String, UserRecipe>(capacity, 0.75f, true) {
@@ -67,5 +72,5 @@ internal fun matchRecipeCandidates(candidates: List<RecipeCandidate>, ingredient
         )
     }.sortedWith(compareByDescending<AiDishSuggestion> { it.recipe.matchPercent }
         .thenByDescending { style.contains("20") && it.recipe.totalMinutes <= 20 }
-        .thenBy { it.recipe.totalMinutes }).take(12)
+        .thenBy { it.recipe.totalMinutes }).take(5)
 }

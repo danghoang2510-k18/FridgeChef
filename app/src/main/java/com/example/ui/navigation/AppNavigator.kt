@@ -24,6 +24,7 @@ object Routes {
     const val SUGGESTIONS = "suggestions"
     const val DETAIL = "detail"
     const val LIVE_COOKING = "live_cooking"
+    const val COOKING_DONE = "cooking_done"
     const val CREATE_RECIPE = "create_recipe"
     const val CREATE_COOKSNAP = "create_cooksnap"
     const val SAVED_POSTS = "saved_posts"
@@ -73,9 +74,24 @@ class AppNavigator(
     }
 
     fun openLiveCooking() = push(Routes.LIVE_COOKING)
+
+    fun openCookingDone() = navController.navigate(Routes.COOKING_DONE) {
+        popUpTo(Routes.LIVE_COOKING) { inclusive = true }
+        launchSingleTop = true
+    }
+
+    /** Ends cooking at Home, or at the community feed once the dish was shared. AI Bếp is emptied only when the dish was cooked from its suggestions. */
+    fun finishCooking(shared: Boolean = false) {
+        if (runCatching { navController.getBackStackEntry(Routes.SUGGESTIONS) }.isSuccess) viewModel.resetAiKitchen()
+        navController.navigate(if (shared) "explore?${Routes.EXPLORE_ARG_COMMUNITY}=true" else MainTab.HOME.route) {
+            // Pop the whole graph: Home is not on the stack when cooking started from another tab.
+            popUpTo(navController.graph.id) { inclusive = true }
+        }
+    }
+
     fun openCreateRecipe() { viewModel.beginCreateRecipe(); push(Routes.CREATE_RECIPE) }
     fun openEditRecipe(recipe: UserRecipe) { viewModel.beginEditRecipe(recipe); push(Routes.CREATE_RECIPE) }
-    fun openCooksnap() { viewModel.beginCooksnap(); push(Routes.CREATE_COOKSNAP) }
+    fun openCooksnap(cooked: UserRecipe? = null) { viewModel.beginCooksnap(cooked = cooked); push(Routes.CREATE_COOKSNAP) }
     fun editCooksnap(post: com.example.data.model.CommunityPost) { viewModel.beginCooksnap(post); push(Routes.CREATE_COOKSNAP) }
     fun openSavedPosts() = push(Routes.SAVED_POSTS)
     fun openSocialSettings() = push(Routes.SOCIAL_SETTINGS)

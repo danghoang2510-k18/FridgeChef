@@ -316,10 +316,3 @@ data class AiDishSuggestion(
     val sourceLabel: String = "AI gợi ý",
     val needsDetails: Boolean = false
 )
-
-data class ChefChatMessage(
-    val id: String,
-    val senderIsUser: Boolean,
-    val text: String,
-    val streaming: Boolean = false
-)

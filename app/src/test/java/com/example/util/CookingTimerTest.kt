@@ -38,4 +38,14 @@ class CookingTimerTest {
         assertEquals(1, CookingClock(1, 1, deadline = 1501).remaining(1500))
         assertEquals(0, CookingClock(1, 1, deadline = 1501).remaining(1502))
     }
+    @Test fun resetRestoresOriginalDurationAfterAnyAdjustment() {
+        val timer = CookingTimer(context, CookingTimer.key("carol", "recipe", 1), "Bước 1")
+        val shorter = timer.add(CookingClock(300, 300), -60, now = 0)
+        assertEquals(CookingClock(240, 240), shorter)
+        val running = timer.add(timer.toggle(shorter, now = 0), 120, now = 10_000)
+        assertEquals(350, running.remaining(10_000))
+        assertEquals(320, timer.add(running, -30, now = 10_000).remaining(10_000))
+        assertEquals(CookingClock(300, 300), timer.reset(300))
+        assertEquals(CookingClock(300, 300), timer.read(300))
+    }
 }

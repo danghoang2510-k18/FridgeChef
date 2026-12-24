@@ -15,8 +15,6 @@ import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
@@ -118,10 +116,6 @@ class BepAiRepository {
                 responseSchema = autofillSchema
             }
         )
-    }
-
-    private val chatModel by lazy {
-        Firebase.ai.generativeModel(modelName = MODEL_NAME)
     }
 
     suspend fun analyzeIngredientsFromImage(bitmap: Bitmap): Result<List<ScannedIngredientDraft>> {
@@ -285,27 +279,6 @@ class BepAiRepository {
         } catch (e: Exception) {
             Log.e(TAG, "Autofill failed", e)
             Result.failure(e)
-        }
-    }
-
-    fun streamChefChat(userMessage: String, contextSummary: String): Flow<String> = flow {
-        val prompt = """
-            Bạn là Trợ lý BếpAI - chuyên gia ẩm thực Việt Nam thân thiện, ngắn gọn và thực tế.
-            Bối cảnh tủ lạnh / thực đơn hiện tại: $contextSummary
-            Câu hỏi của người dùng: $userMessage
-            Trả lời bằng tiếng Việt rõ ràng, có gạch đầu dòng dễ đọc và mẹo áp dụng ngay trong bếp.
-            Trả lời tối đa khoảng 150 từ, trừ khi người dùng hỏi công thức đầy đủ.
-        """.trimIndent()
-
-        val accumulated = StringBuilder()
-        withTimeout(TIMEOUT_MS) {
-            chatModel.generateContentStream(prompt).collect { chunk ->
-                val piece = chunk.text.orEmpty()
-                if (piece.isNotEmpty()) {
-                    accumulated.append(piece)
-                    emit(accumulated.toString())
-                }
-            }
         }
     }
 

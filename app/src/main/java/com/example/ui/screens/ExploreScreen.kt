@@ -18,6 +18,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.ai.recipesUsingPantry
 import com.example.data.model.UiState
 import com.example.data.repository.CatalogData
 import com.example.data.repository.FeedKind
@@ -39,9 +40,10 @@ fun ExploreScreen(nav: AppNavigator, openCommunity: Boolean) {
     var query by rememberSaveable { mutableStateOf("") }
     val pantryNames = (pantryState as? UiState.Success)?.data?.filter { it.selected && !it.pantryItem }?.map { it.name }.orEmpty()
     val q = query.trim().lowercase()
-    val filtered = recipes.filter { recipe ->
+    val source = remember(recipes, pantryNames, pantryOnly) { if (pantryOnly) recipesUsingPantry(recipes, pantryNames) else recipes }
+    val filtered = source.filter { recipe ->
         val matchesQuery = q.isEmpty() || recipe.title.lowercase().contains(q) || recipe.ingredients.any { it.name.lowercase().contains(q) } || recipe.tags.any { it.lowercase().contains(q) }
-        matchesQuery && recipe.matchesCategory(selectedCategory) && (!pantryOnly || recipe.matchPercent == 100)
+        matchesQuery && recipe.matchesCategory(selectedCategory)
     }
     Column(Modifier.fillMaxSize().background(BepColors.Background)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -88,7 +90,7 @@ fun ExploreScreen(nav: AppNavigator, openCommunity: Boolean) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("Chỉ món nấu được từ tủ lạnh", style = MaterialTheme.typography.titleSmall)
+                            Text("Món dùng nguyên liệu trong tủ lạnh", style = MaterialTheme.typography.titleSmall)
                             Text("${pantryNames.size} nguyên liệu đang chọn", style = MaterialTheme.typography.bodySmall, color = BepColors.TextSecondary)
                         }
                         BepSwitch(
@@ -105,7 +107,8 @@ fun ExploreScreen(nav: AppNavigator, openCommunity: Boolean) {
                 }
                 recipeGrid(filtered, nav::openRecipeDetail, vm::toggleFavorite)
                 if (filtered.isEmpty()) {
-                    item { EmptyState("Không tìm thấy món phù hợp. Thử từ khóa hoặc bộ lọc khác nhé!", icon = R.drawable.ic_search) }
+                    item { EmptyState(if (pantryOnly && pantryNames.isEmpty()) "Chưa có nguyên liệu nào được chọn. Hãy thêm nguyên liệu ở AI Bếp nhé!"
+                        else "Không tìm thấy món phù hợp. Thử từ khóa hoặc bộ lọc khác nhé!", icon = R.drawable.ic_search) }
                 }
             }
             FloatingActionButton(onClick = nav::openCreateRecipe, containerColor = BepColors.PrimaryContainer, contentColor = Color.White,

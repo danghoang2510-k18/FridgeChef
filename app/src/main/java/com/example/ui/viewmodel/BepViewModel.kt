@@ -20,7 +20,6 @@ import com.example.data.ai.BepAiRepository
 import com.example.data.ai.YoloVn24Detector
 import com.example.data.model.AiDishSuggestion
 import com.example.data.model.AppNotification
-import com.example.data.model.ChefChatMessage
 import com.example.data.model.CommunityPost
 import com.example.data.model.PantryIngredient
 import com.example.data.model.RecipeCollection
@@ -271,20 +270,6 @@ class BepViewModel(
     private val _selectedRecipe = MutableStateFlow<UserRecipe?>(CatalogData.catalogRecipes.first())
     val selectedRecipe: StateFlow<UserRecipe?> = _selectedRecipe.asStateFlow()
 
-    private val _chefChatMessages = MutableStateFlow(
-        listOf(
-            ChefChatMessage(
-                id = "welcome",
-                senderIsUser = false,
-                text = "Xin chào! Tôi là Trợ lý BếpAI. Bạn muốn biến tấu món gì, thay thế gia vị hay điều chỉnh thời gian nấu?"
-            )
-        )
-    )
-    val chefChatMessages: StateFlow<List<ChefChatMessage>> = _chefChatMessages.asStateFlow()
-
-    private val _isChatStreaming = MutableStateFlow(false)
-    val isChatStreaming: StateFlow<Boolean> = _isChatStreaming.asStateFlow()
-
     private val _exploreFilterPantryOnly = MutableStateFlow(false)
     val exploreFilterPantryOnly: StateFlow<Boolean> = _exploreFilterPantryOnly.asStateFlow()
 
@@ -437,6 +422,22 @@ class BepViewModel(
         if (_aiSuggestionsState.value is UiState.Loading) _aiSuggestionsState.value = UiState.Idle
     }
 
+    /** Back to the initial AI Bếp state: photo, suggestions, chosen spices/style and the ingredient list. */
+    fun resetAiKitchen() {
+        cancelSuggestionWork()
+        _scannedBitmap.value = null
+        _aiScanState.value = UiState.Idle
+        _aiSuggestionsState.value = UiState.Idle
+        _matchedSuggestions.value = emptyList()
+        _matchWarning.value = null
+        _selectedSpices.value = emptySet()
+        _selectedTasteFilter.value = CatalogData.cookingStyleFilters.first()
+        viewModelScope.launch {
+            repository.clearPantryIngredients()
+                .onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Không thể xóa nguyên liệu") }
+        }
+    }
+
     fun seedCatalog() = viewModelScope.launch {
         repository.seedCatalogRecipes()
             .onSuccess { _toastEvent.tryEmit("Đã thêm công thức mẫu") }
@@ -539,47 +540,6 @@ class BepViewModel(
         _aiAutofillState.value = UiState.Idle
     }
 
-    fun sendChefChatMessage(message: String) {
-        val trimmed = message.trim()
-        if (trimmed.isEmpty() || _isChatStreaming.value) return
-
-        val currentPantry = (pantryState.value as? UiState.Success)?.data.orEmpty()
-        val pantrySummary = currentPantry.filter { it.selected }.joinToString(", ") { it.name }
-            .ifBlank { "Tủ lạnh chưa có nguyên liệu được chọn" }
-
-        val userMsg = ChefChatMessage(id = "u_${System.currentTimeMillis()}", senderIsUser = true, text = trimmed)
-        val botId = "ai_${System.currentTimeMillis() + 1}"
-        val botMsg = ChefChatMessage(id = botId, senderIsUser = false, text = "", streaming = true)
-        _chefChatMessages.value = _chefChatMessages.value + userMsg + botMsg
-        _isChatStreaming.value = true
-
-        viewModelScope.launch {
-            try {
-                aiRepository.streamChefChat(trimmed, pantrySummary).collect { partial ->
-                    _chefChatMessages.value = _chefChatMessages.value.map { msg ->
-                        if (msg.id == botId) msg.copy(text = partial, streaming = true) else msg
-                    }
-                }
-                _chefChatMessages.value = _chefChatMessages.value.map { msg ->
-                    if (msg.id == botId) msg.copy(streaming = false) else msg
-                }
-            } catch (e: TimeoutCancellationException) {
-                _chefChatMessages.value = _chefChatMessages.value.map { msg ->
-                    if (msg.id == botId) msg.copy(text = "Kết nối Trợ lý BếpAI quá thời gian (60s). Vui lòng thử lại.", streaming = false) else msg
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Chef chat error", e)
-                _chefChatMessages.value = _chefChatMessages.value.map { msg ->
-                    if (msg.id == botId) msg.copy(text = "Không thể trả lời lúc này: ${e.localizedMessage ?: "Lỗi mạng"}", streaming = false) else msg
-                }
-            } finally {
-                _isChatStreaming.value = false
-            }
-        }
-    }
-
     fun addManualIngredient(name: String, quantity: String, category: String = "Khác") {
         val clean = name.trim()
         if (clean.isEmpty()) return
@@ -670,9 +630,10 @@ class BepViewModel(
         }
     }
 
-    fun deleteShoppingItem(item: ShoppingItem) {
+    fun deleteShoppingItems(items: List<ShoppingItem>) {
         viewModelScope.launch {
-            repository.deleteShoppingItem(item.id)
+            repository.deleteShoppingItems(items.map { it.id })
+                .onFailure { _toastEvent.tryEmit(it.localizedMessage ?: "Không thể xóa khỏi danh sách đi chợ.") }
         }
     }
 
@@ -736,23 +697,44 @@ class BepViewModel(
 
     private val _editingPost = MutableStateFlow<CommunityPost?>(null)
     val editingPost = _editingPost.asStateFlow()
-    fun beginCooksnap(post: CommunityPost? = null) {
+    /** Recipe just cooked, used to prefill a new Cooksnap. */
+    var cookedRecipe: UserRecipe? = null
+        private set
+    private var savedCookedId = ""
+
+    /** Copies the cooked AI recipe into "Món của tôi" as a public recipe and returns its public id. */
+    private suspend fun saveCookedRecipe(recipe: UserRecipe): String {
+        // Kept across retries: if only the post failed, trying again must not save the recipe twice.
+        if (savedCookedId.isBlank()) {
+            val bookmarked = (userRecipesState.value as? UiState.Success)?.data?.firstOrNull { it.id == recipe.id }
+            val author = (profileState.value as? UiState.Success)?.data?.displayName?.takeIf { it.isNotBlank() } ?: recipe.authorName
+            savedCookedId = repository.publishUserRecipe(recipe.copy(visibility = "public", originalRecipeId = "",
+                authorName = author, collectionId = bookmarked?.collectionId.orEmpty())).getOrThrow()
+            // The new copy replaces the bookmarked AI recipe, otherwise the dish shows twice in "Đã lưu".
+            if (bookmarked?.favorite == true) repository.saveOrToggleFavoriteRecipe(bookmarked, false)
+        }
+        return "${uid}_$savedCookedId"
+    }
+    fun beginCooksnap(post: CommunityPost? = null, cooked: UserRecipe? = null) {
         require(post == null || post.userId == uid)
         _editingPost.value = post
+        cookedRecipe = cooked
+        savedCookedId = ""
         resetPublishStates()
     }
-    fun publishCooksnap(caption: String, dish: String, photoUri: String?, recipeId: String, onSuccess: () -> Unit) {
+    fun publishCooksnap(caption: String, dish: String, photoUri: String?, recipeId: String, saveRecipe: UserRecipe? = null, onSuccess: () -> Unit) {
         if (caption.isBlank() || dish.isBlank() || _communityPublishState.value is UiState.Loading) return
         val edit = _editingPost.value
         _communityPublishState.value = UiState.Loading
         viewModelScope.launch {
             try {
                 val image = if (photoUri != null) photoRepository.upload(Uri.parse(photoUri)) else requireNotNull(edit).imageKey
-                if (edit == null) repository.createCommunityPost(caption.trim(), "", dish.trim(), image, linkedRecipeId = recipeId).getOrThrow()
+                if (edit == null) repository.createCommunityPost(caption.trim(), "", dish.trim(), image,
+                    linkedRecipeId = if (saveRecipe != null) saveCookedRecipe(saveRecipe) else recipeId).getOrThrow()
                 else repository.updateCommunityPost(edit.id, caption.trim(), dish.trim(), image, recipeId).getOrThrow()
                 _communityPublishState.value = UiState.Success(Unit)
                 _editingPost.value = null
-                _toastEvent.tryEmit(if (edit == null) "Đã đăng Cooksnap." else "Đã cập nhật Cooksnap.")
+                _toastEvent.tryEmit(if (saveRecipe != null) "Đã đăng Cooksnap và lưu công thức vào Món của tôi." else if (edit == null) "Đã đăng Cooksnap." else "Đã cập nhật Cooksnap.")
                 onSuccess()
             } catch (e: CancellationException) { throw e
             } catch (e: Exception) { _communityPublishState.value = UiState.Error(e.localizedMessage ?: "Không lưu được Cooksnap.") }

@@ -107,6 +107,9 @@ fun SavedScreen(nav: AppNavigator) {
     val collections = (collectionsState as? UiState.Success)?.data.orEmpty()
     val shopping = (shoppingState as? UiState.Success)?.data.orEmpty()
 
+    val checkedShopping = shopping.filter { it.checked }
+    var confirmClearShopping by remember { mutableStateOf(false) }
+
     if (tab == 1) {
         Column(Modifier.fillMaxSize().background(BepColors.Background)) {
             Text("Đã lưu", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = ScreenPadding, vertical = 12.dp))
@@ -180,8 +183,15 @@ fun SavedScreen(nav: AppNavigator) {
                 }
             }
             else -> {
+                if (checkedShopping.isNotEmpty()) item {
+                    TextButton(onClick = { confirmClearShopping = true }, modifier = Modifier.padding(horizontal = ScreenPadding)) {
+                        BepIcon(R.drawable.ic_delete, null, Modifier.size(18.dp), tint = BepColors.Error)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Xóa ${checkedShopping.size} thành phần đã chọn", color = BepColors.Error)
+                    }
+                }
                 items(shopping, key = { it.id }) { item ->
-                    ShoppingRow(item, { vm.toggleShoppingChecked(item) }, { vm.deleteShoppingItem(item) })
+                    ShoppingRow(item, { vm.toggleShoppingChecked(item) }, { vm.deleteShoppingItems(listOf(item)) })
                 }
                 if (shopping.isEmpty()) {
                     item {
@@ -226,6 +236,11 @@ fun SavedScreen(nav: AppNavigator) {
             onDismiss = { showCollectionDialog = false }
         )
     }
+    if (confirmClearShopping) AlertDialog(onDismissRequest = { confirmClearShopping = false },
+        title = { Text("Xóa ${checkedShopping.size} món đã tick?") },
+        text = { Text("Các món này sẽ bị xóa khỏi danh sách đi chợ. Món chưa tick vẫn được giữ.") },
+        confirmButton = { TextButton(onClick = { vm.deleteShoppingItems(checkedShopping); confirmClearShopping = false }) { Text("Xóa", color = BepColors.Error) } },
+        dismissButton = { TextButton(onClick = { confirmClearShopping = false }) { Text("Hủy") } })
     if (showShoppingDialog) {
         TwoFieldDialog(
             title = "Thêm vào danh sách đi chợ",

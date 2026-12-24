@@ -70,9 +70,12 @@ class CookingTimer(private val context: Context, val key: String, private val ti
         }
     fun add(clock: CookingClock, seconds: Int, now: Long = System.currentTimeMillis()): CookingClock {
         val remaining = (clock.remaining(now) + seconds).coerceIn(0, 14400)
-        return save(clock.copy(total = maxOf(clock.total, remaining), paused = remaining,
+        val notStarted = clock.deadline == 0L && clock.paused == clock.total
+        return save(clock.copy(total = if (notStarted) remaining else maxOf(clock.total, remaining), paused = remaining,
             deadline = if (clock.deadline > now) now + remaining * 1000L else 0, finished = false))
     }
+    /** Stops the timer and restores the step's original duration, whatever was added or removed. */
+    fun reset(seconds: Int): CookingClock = save(CookingClock(seconds, seconds))
     fun finish() { save(read(0).copy(paused = 0, deadline = 0, finished = true)) }
 }
 

@@ -67,8 +67,6 @@
 
     <!-- AI Suggestions -->
     <string name="suggestions_title">Món Ngon Gợi Ý Từ AI</string>
-    <string name="suggestions_ask_ai_hint">Hỏi Trợ lý BếpAI (vd: thay nước dừa bằng gì?)</string>
-    <string name="suggestions_open_chat">Chat với Trợ lý BếpAI</string>
 
     <!-- Recipe Detail -->
     <string name="detail_servings_label">Khẩu phần</string>

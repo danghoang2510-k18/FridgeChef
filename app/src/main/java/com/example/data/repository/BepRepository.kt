@@ -551,6 +551,27 @@ class BepRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    /** Deletes every ingredient listed in AI Bếp (spices are not listed there). */
+    suspend fun clearPantryIngredients(): Result<Unit> {
+        var path = "users/pantry_items"
+        return try {
+            val uid = requireUserId()
+            path = "users/$uid/pantry_items"
+            userDoc(uid).collection("pantry_items").whereEqualTo("pantryItem", false).get().await().documents
+                .chunked(450).forEach { docs ->
+                    val batch = db.batch()
+                    docs.forEach { batch.delete(it.reference) }
+                    batch.commit().await()
+                }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun saveOrToggleFavoriteRecipe(recipe: UserRecipe, makeFavorite: Boolean): Result<Unit> {
         var path = "users/recipes"
         return try {
@@ -612,9 +633,8 @@ class BepRepository(private val db: FirebaseFirestore) {
     suspend fun setRecipeCollection(recipeId: String, collectionId: String): Result<Unit> = try {
         val uid = requireUserId()
         if (collectionId.isNotEmpty()) require(userDoc(uid).collection("collections").document(collectionId).get().await().exists())
-        userDoc(uid).collection("recipes").document(recipeId).update(mapOf(
-            "collectionId" to collectionId, "updatedAt" to FieldValue.serverTimestamp()
-        )).await()
+        // Keep updatedAt: recipes are sorted by it, so touching it makes the picker list jump on every tick.
+        userDoc(uid).collection("recipes").document(recipeId).update("collectionId", collectionId).await()
         Result.success(Unit)
     } catch (e: CancellationException) { throw e
     } catch (e: Exception) { Result.failure(e) }
@@ -712,13 +732,17 @@ class BepRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun deleteShoppingItem(itemId: String): Result<Unit> {
-        var path = "users/shopping_items/$itemId"
+    suspend fun deleteShoppingItems(itemIds: List<String>): Result<Unit> {
+        var path = "users/shopping_items"
         return try {
             val uid = requireUserId()
-            val ref = userDoc(uid).collection("shopping_items").document(itemId)
-            path = ref.path
-            ref.delete().await()
+            val items = userDoc(uid).collection("shopping_items")
+            path = items.path
+            itemIds.chunked(450).forEach { ids ->
+                val batch = db.batch()
+                ids.forEach { batch.delete(items.document(it)) }
+                batch.commit().await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

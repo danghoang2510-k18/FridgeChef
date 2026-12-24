@@ -34,6 +34,17 @@ class RecipeRecommendationsTest {
         assertFalse(matches.single().recipe.ingredients.last().owned)
         assertFalse(matches.single().needsDetails)
     }
+    @Test fun `matching keeps only the five best recipes`() {
+        val recipes = (1..8).map { n -> recipe("r$n", "Cà chua", *Array(n) { "Món thiếu $it" }) }
+        val matches = matchRecipeCandidates(recipes.reversed().map { RecipeCandidate(it, "") }, listOf("Cà chua"), emptyList(), "")
+        assertEquals(listOf("r1", "r2", "r3", "r4", "r5"), matches.map { it.recipe.id })
+    }
+    @Test fun `fridge filter keeps recipes using any ingredient and puts the best match first`() {
+        val all = listOf(recipe("one", "Thịt bò", "Hành", "Tỏi"), recipe("none", "Cá"), recipe("both", "Cà chua", "Thịt bò"))
+            .map { withPantryAvailability(it, listOf("Cà chua", "Thịt bò")) }
+        assertEquals(listOf("both", "one"), recipesUsingPantry(all, listOf("Cà chua", "Thịt bò")).map { it.id })
+        assertTrue(recipesUsingPantry(all, emptyList()).isEmpty())
+    }
     @Test fun `Vietnamese ingredient names keep meaningful accents`() {
         assertFalse(ingredientAvailable("Cá", listOf("Cà")))
         assertFalse(ingredientAvailable("Cá", listOf("Cà chua")))
