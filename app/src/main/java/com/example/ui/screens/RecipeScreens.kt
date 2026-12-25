@@ -60,6 +60,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -425,6 +427,10 @@ fun LiveCookingScreen(nav: AppNavigator) {
         else nav.showMessage("Đang đọc: ${step.title}")
     }
 
+    val cookingPrefs = remember { context.getSharedPreferences("cooking_settings", android.content.Context.MODE_PRIVATE) }
+    var autoRead by remember { mutableStateOf(cookingPrefs.getBoolean("auto_read", false)) }
+    LaunchedEffect(stepIndex, autoRead, ttsReady) { if (autoRead && ttsReady) speak() }
+
     fun addSeconds(delta: Int) { clock = timer.add(clock, delta); now = System.currentTimeMillis() }
 
     Column(
@@ -469,7 +475,17 @@ fun LiveCookingScreen(nav: AppNavigator) {
                 TipBox("Mẹo: ${step.tip}")
             }
             Spacer(Modifier.height(10.dp))
-            SecondaryButton(stringResource(R.string.live_read_step), ::speak, icon = R.drawable.ic_volume_up)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SecondaryButton(stringResource(R.string.live_read_step), ::speak, icon = R.drawable.ic_volume_up)
+                Text(stringResource(R.string.live_auto_read), Modifier.weight(1f).padding(horizontal = 12.dp),
+                    style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.End)
+                val label = stringResource(R.string.live_auto_read)
+                BepSwitch(autoRead, { on ->
+                    autoRead = on
+                    cookingPrefs.edit().putBoolean("auto_read", on).apply()
+                    if (!on) ttsHolder[0]?.stop()
+                }, Modifier.semantics { contentDescription = label })
+            }
 
             // Timer card
             Spacer(Modifier.height(16.dp))

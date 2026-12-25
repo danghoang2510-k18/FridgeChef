@@ -219,7 +219,8 @@ fun AiScanScreen(nav: AppNavigator) {
                         if (existing == null) vm.addManualIngredient(name, "Chưa nhập")
                     },
                     enabled = existing == null && !loading,
-                    label = { Text(if (existing == null) "+ $name" else "✓ $name · Đã thêm") },
+                    // Fixed-width mark: the chip keeps its size when picked, so its neighbours do not move.
+                    label = { Row { Text(if (existing == null) "+" else "✓", Modifier.width(18.dp)); Text(name) } },
                     shape = RoundedCornerShape(50),
                     colors = AssistChipDefaults.assistChipColors(containerColor = Color.White),
                     border = BorderStroke(1.dp, BepColors.BorderSubtle)

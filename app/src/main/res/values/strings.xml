@@ -78,6 +78,7 @@
     <!-- Live Cooking -->
     <string name="live_title">Chế Độ Nấu Trực Tiếp</string>
     <string name="live_read_step">Đọc bước</string>
+    <string name="live_auto_read">Tự động đọc</string>
     <string name="live_prev">Bước trước</string>
     <string name="live_next">Bước tiếp theo</string>
     <string name="live_finish">Hoàn thành món!</string>
